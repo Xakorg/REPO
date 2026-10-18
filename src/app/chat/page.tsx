@@ -1,7 +1,7 @@
 "use client";
 
 import { useUser } from "@/firebase";
-import { MessageSquare, Zap, ShieldCheck, Gamepad2, Brain, Loader2, Users, Video } from "lucide-react";
+import { MessageSquare, Zap, ShieldCheck, Gamepad2, Brain, Loader2, Users, Video, Coins, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import Link from "next/link";
@@ -39,7 +39,23 @@ const FEATURE_CATEGORIES = [
     icon: Gamepad2,
     color: "text-purple-500",
     features: [
-      "Instant Play Mini-Games", "Server Tournaments", "Seasonal Events", "User Profiles & Themes", "Friend Activity Presence", "Hangout Rooms", "RSVP System", "Animated Profiles", "Trust Score System"
+      "Instant Play Mini-Games", "Tic-Tac-Toe, RPS, Trivia & Wordle", "Multiplayer Dice Rolls", "Collaborative Drawing Canvas", "Server Tournaments", "Seasonal Events", "User Profiles & Themes", "Hangout Rooms", "RSVP System", "Animated Profiles", "Trust Score System"
+    ]
+  },
+  {
+    title: "Rewards & Cosmetics",
+    icon: Coins,
+    color: "text-amber-400",
+    features: [
+      "Xakteir Credits Wallet", "Daily Check-in Streaks", "Earn-from-Activity Rewards", "Global Credits Leaderboard", "Credits Transaction History", "Cosmetic Store", "Avatar Borders & Hats", "Chat Themes & Message Effects", "Status Animations", "Rarity-Tiered Items"
+    ]
+  },
+  {
+    title: "Search & Discovery",
+    icon: Search,
+    color: "text-cyan-400",
+    features: [
+      "Advanced Message Search", "Search Users, Channels & Servers", "Date & Type Filters", "Saved Search Presets", "Recent Search History", "Fuzzy Match Ranking", "Reaction / Link / Pin Filters"
     ]
   },
   {

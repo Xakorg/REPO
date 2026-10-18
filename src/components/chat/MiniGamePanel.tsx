@@ -79,6 +79,14 @@ interface WordleState {
   won: boolean;
 }
 
+interface DiceState {
+  count: number;
+  values: number[];
+  total: number;
+  rolling: boolean;
+  history: { id: string; values: number[]; total: number; by: string }[];
+}
+
 // ─── Constants ────────────────────────────────────────────────────────
 const WIN_LINES = [
   [0, 1, 2], [3, 4, 5], [6, 7, 8],
@@ -147,18 +155,47 @@ function getWordleStatus(guess: string, target: string): string[] {
   });
 }
 
-// ─── MiniGamePanel Component ──────────────────────────────────────────
-interface MiniGamePanelProps {
-  channelId: string;
-  serverName: string;
+// ─── DiceFace Component ───────────────────────────────────────────────
+const DICE_PIPS: Record<number, Array<[number, number]>> = {
+  1: [[50, 50]],
+  2: [[28, 28], [72, 72]],
+  3: [[25, 25], [50, 50], [75, 75]],
+  4: [[27, 27], [73, 27], [27, 73], [73, 73]],
+  5: [[27, 27], [73, 27], [50, 50], [27, 73], [73, 73]],
+  6: [[30, 24], [70, 24], [30, 50], [70, 50], [30, 76], [70, 76]],
+};
+
+function DiceFace({ value }: { value: number }) {
+  const pips = DICE_PIPS[value] || [];
+  return (
+    <div className="relative w-full h-full">
+      {pips.map(([x, y], i) => (
+        <span
+          key={i}
+          className="absolute w-3 h-3 rounded-full bg-zinc-900"
+          style={{ left: `${x}%`, top: `${y}%`, transform: "translate(-50%, -50%)" }}
+        />
+      ))}
+    </div>
+  );
 }
 
-export function MiniGamePanel({ channelId, serverName }: MiniGamePanelProps) {
+// ─── MiniGamePanel Component ──────────────────────────────────────────
+interface MiniGamePanelProps {
+  channelId?: string;
+  serverName?: string;
+  /** When provided, the panel boots straight into this game instead of the launcher. */
+  gameType?: string;
+  onClose?: () => void;
+}
+
+export function MiniGamePanel({ channelId, serverName, gameType, onClose }: MiniGamePanelProps) {
   const { user } = useUser();
   const firestore = useFirestore();
   const { toast } = useToast();
   const [activeGame, setActiveGame] = useState<string | null>(null);
-  const [launcherOpen, setLauncherOpen] = useState(false);
+  // Opened from the sidebar (no gameType) we want the picker visible immediately.
+  const [launcherOpen, setLauncherOpen] = useState(!gameType);
 
   // ── Tic-Tac-Toe State ──
   const [tttState, setTttState] = useState<TicTacToeState>({
@@ -194,6 +231,15 @@ export function MiniGamePanel({ channelId, serverName }: MiniGamePanelProps) {
     currentGuess: "",
     gameOver: false,
     won: false,
+  });
+
+  // ── Dice State ──
+  const [diceState, setDiceState] = useState<DiceState>({
+    count: 2,
+    values: [],
+    total: 0,
+    rolling: false,
+    history: [],
   });
 
   // ── Firestore game collection ref ──
@@ -256,6 +302,8 @@ export function MiniGamePanel({ channelId, serverName }: MiniGamePanelProps) {
       initTrivia();
     } else if (type === "wordle") {
       initWordle();
+    } else if (type === "dice") {
+      setDiceState({ count: 2, values: [], total: 0, rolling: false, history: [] });
     }
 
     // Save game to Firestore
@@ -277,6 +325,47 @@ export function MiniGamePanel({ channelId, serverName }: MiniGamePanelProps) {
       description: `${type.charAt(0).toUpperCase() + type.slice(1)} game launched in ${channelId}`,
     });
   }, [user, firestore, gamesRef, channelId, serverName, toast, initTrivia, initWordle]);
+
+  // ── Boot directly into a game when the parent picks one from the composer bar ──
+  useEffect(() => {
+    if (gameType) startGame(gameType);
+  }, [gameType]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Dice Roll Handler ──
+  const rollDice = useCallback(async () => {
+    if (diceState.rolling) return;
+    setDiceState((p) => ({ ...p, rolling: true }));
+
+    // Animate a few fake frames so the roll feels physical, then commit the real result.
+    for (let frame = 0; frame < 8; frame++) {
+      const preview = Array.from({ length: diceState.count }, () => Math.floor(Math.random() * 6) + 1);
+      setDiceState((p) => ({ ...p, values: preview, total: preview.reduce((a, b) => a + b, 0) }));
+      await new Promise((r) => setTimeout(r, 70));
+    }
+
+    const values = Array.from({ length: diceState.count }, () => Math.floor(Math.random() * 6) + 1);
+    const total = values.reduce((a, b) => a + b, 0);
+
+    setDiceState((p) => ({
+      ...p,
+      values,
+      total,
+      rolling: false,
+      history: [{ id: `${Date.now()}`, values, total, by: user?.displayName || "Player" }, ...p.history].slice(0, 20),
+    }));
+
+    if (user && firestore) {
+      addDocumentNonBlocking(collection(firestore, "games"), {
+        type: "dice",
+        players: [user.uid],
+        dice: values,
+        total,
+        channelId: channelId || null,
+        serverName: serverName || null,
+        createdAt: serverTimestamp(),
+      });
+    }
+  }, [diceState.count, diceState.rolling, user, firestore, channelId, serverName]);
 
   // ── Tic-Tac-Toe Handler ──
   const tttClick = useCallback((index: number) => {
@@ -484,7 +573,8 @@ export function MiniGamePanel({ channelId, serverName }: MiniGamePanelProps) {
   const closePanel = useCallback(() => {
     setActiveGame(null);
     setLauncherOpen(false);
-  }, []);
+    onClose?.();
+  }, [onClose]);
 
   // ── Render Game Launcher ──
   const gameOptions = [
@@ -492,6 +582,7 @@ export function MiniGamePanel({ channelId, serverName }: MiniGamePanelProps) {
     { type: "rps", label: "Rock-Paper-Scissors", emoji: "🪨📄✂️", icon: Zap, color: "text-amber-400" },
     { type: "trivia", label: "Trivia Quiz", emoji: "❓", icon: Brain, color: "text-violet-400" },
     { type: "wordle", label: "Wordle Guess", emoji: "🔤", icon: Target, color: "text-emerald-400" },
+    { type: "dice", label: "Dice Roll", emoji: "🎲", icon: Dice6, color: "text-purple-400" },
   ];
 
   return (
@@ -510,7 +601,7 @@ export function MiniGamePanel({ channelId, serverName }: MiniGamePanelProps) {
           </div>
           <div>
             <h2 className="font-bold text-white text-lg">Mini-Games</h2>
-            <p className="text-xs text-zinc-400">{serverName} · {channelId}</p>
+            <p className="text-xs text-zinc-400">{[serverName, channelId].filter(Boolean).join(" · ") || "Playground"}</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -930,6 +1021,123 @@ export function MiniGamePanel({ channelId, serverName }: MiniGamePanelProps) {
               )}
             </motion.div>
           )}
+
+          {/* ── Dice ── */}
+          {activeGame === "dice" && (
+            <motion.div
+              key="dice"
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="flex flex-col items-center gap-5"
+            >
+              <div className="flex items-center justify-between w-full">
+                <Badge variant="outline" className="bg-purple-500/10 text-purple-400 border-purple-500/20">
+                  <Dice6 className="w-3 h-3 mr-1" /> Dice Roll
+                </Badge>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setDiceState((p) => ({ ...p, values: [], total: 0, history: [] }))}
+                  className="text-zinc-400 hover:text-white"
+                >
+                  <RefreshCw className="w-3 h-3 mr-1" /> Clear
+                </Button>
+              </div>
+
+              {/* Dice pips */}
+              <div className="flex flex-wrap items-center justify-center gap-4 py-4">
+                {diceState.values.length === 0 ? (
+                  <p className="text-sm text-zinc-500 italic">Pick your dice and roll! 🎲</p>
+                ) : (
+                  diceState.values.map((value, i) => (
+                    <motion.div
+                      key={i}
+                      animate={diceState.rolling ? { rotate: [0, 360, 720], scale: [1, 1.15, 1] } : { rotate: 0, scale: 1 }}
+                      transition={{ duration: diceState.rolling ? 0.5 : 0.2, repeat: diceState.rolling ? Infinity : 0 }}
+                      className="w-20 h-20 rounded-2xl bg-gradient-to-br from-white to-zinc-300 border-2 border-white/30 shadow-[0_8px_24px_rgba(0,0,0,0.5)] flex items-center justify-center"
+                    >
+                      <DiceFace value={value} />
+                    </motion.div>
+                  ))
+                )}
+              </div>
+
+              {/* Total */}
+              {diceState.values.length > 0 && (
+                <motion.div
+                  key={diceState.total}
+                  initial={{ scale: 0.6, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{ type: "spring", bounce: 0.6 }}
+                  className="text-4xl font-black text-primary"
+                >
+                  {diceState.total}
+                </motion.div>
+              )}
+
+              {/* Count selector */}
+              <div className="flex items-center gap-3">
+                <span className="text-xs font-black uppercase tracking-widest text-zinc-500">Dice</span>
+                {[1, 2, 3, 4, 5, 6].map((n) => (
+                  <button
+                    key={n}
+                    onClick={() => setDiceState((p) => ({ ...p, count: n }))}
+                    disabled={diceState.rolling}
+                    className={cn(
+                      "w-8 h-8 rounded-lg text-xs font-black transition-all",
+                      diceState.count === n
+                        ? "bg-primary text-black"
+                        : "bg-white/5 text-zinc-400 hover:bg-white/10 hover:text-white"
+                    )}
+                  >
+                    {n}d6
+                  </button>
+                ))}
+              </div>
+
+              <Button
+                onClick={rollDice}
+                disabled={diceState.rolling}
+                className="bg-purple-600 hover:bg-purple-500 text-white font-black uppercase tracking-widest px-8 py-3 rounded-xl disabled:opacity-50"
+              >
+                {diceState.rolling ? "Rolling..." : `Roll ${diceState.count}d6`}
+              </Button>
+
+              {/* Roll history */}
+              {diceState.history.length > 0 && (
+                <div className="w-full mt-2">
+                  <p className="text-[10px] font-black uppercase tracking-widest text-zinc-600 mb-2 text-left">History</p>
+                  <div className="space-y-1 max-h-32 overflow-y-auto">
+                    {diceState.history.map((h) => (
+                      <div
+                        key={h.id}
+                        className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-white/5 border border-white/5 text-xs"
+                      >
+                        <span className="text-zinc-400 font-bold">{h.by}</span>
+                        <span className="text-zinc-300 font-mono">[{h.values.join(", ")}]</span>
+                        <span className="text-primary font-black">{h.total}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </motion.div>
+          )}
+
+          {/* ── Nothing running yet ── */}
+          {!activeGame && (
+            <motion.div
+              key="idle"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              className="flex flex-col items-center justify-center gap-3 py-16 text-center"
+            >
+              <Gamepad2 className="w-12 h-12 text-zinc-700" />
+              <p className="text-sm font-black uppercase tracking-[0.3em] text-zinc-600">Pick a game</p>
+              <p className="text-xs text-zinc-600 italic">Open the launcher above to start playing</p>
+            </motion.div>
+          )}
         </AnimatePresence>
       </div>
 
@@ -937,7 +1145,7 @@ export function MiniGamePanel({ channelId, serverName }: MiniGamePanelProps) {
       <div className="p-3 border-t border-white/10 bg-white/5 flex items-center justify-between">
         <p className="text-xs text-zinc-500">
           <Sparkles className="w-3 h-3 inline mr-1" />
-          Results saved to Firestore • Use <span className="text-indigo-400">/game tic-tac-toe</span>, <span className="text-indigo-400">/game rps</span>, <span className="text-indigo-400">/game trivia</span>, <span className="text-indigo-400">/game wordle</span> to play
+          Results saved to Firestore • Use <span className="text-indigo-400">/game tic-tac-toe</span>, <span className="text-indigo-400">/game rps</span>, <span className="text-indigo-400">/game trivia</span>, <span className="text-indigo-400">/game wordle</span>, <span className="text-indigo-400">/game dice</span> to play
         </p>
         <ReactionPicker
           onSelect={(emoji) => {

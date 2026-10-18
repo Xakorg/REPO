@@ -102,12 +102,21 @@ Challenge is a visual bot-protection captcha page (XakCaptcha) that verifies hum
          - Sitekey URL query parameter verification with automatic reshuffling on failed attempts
          - Cross-window verification message postMessage dispatcher sending authentication tokens to parent windows
 
+## Chat
+Chat is the Xakteir real-time messaging platform at `/chat` — one-to-one DMs, multi-channel community servers, group voice and video, and a growing suite of social features.
+         FEATURES
          - Scheduled Messages
          - Glassmorphic UI
          - Threaded Conversations
          - Real-time 1-to-1 direct messaging and multi-channel community server communication
          - High-definition group voice and video calling with screen sharing, live captions, and noise suppression
          - AI messaging features including conversation summarization, catch-up notes, auto-moderation, and smart reply suggestions
+         - Chat Mini-Games (five fully playable in-channel games — Tic-Tac-Toe, Rock-Paper-Scissors, Trivia, Wordle, and Dice — backed by real Firestore state at `games/{gameId}`; launch from the composer's games bar or with `/game <tictactoe|rps|trivia|wordle|dice>`)
+         - Collaborative Drawing Canvas (multi-user live sketch board with shared strokes and live cursors stored at `servers/{serverName}/canvases/{channelId}/strokes` and `/cursors`; open with `/canvas`)
+         - Credits & Rewards (daily check-in streak, credit balance stored at `users/{uid}/credits`, transaction ledger at `users/{uid}/transactions`, and a global leaderboard at `servers/global/leaderboard/{uid}`)
+         - Cosmetics Store (spend credits on auras, nameplates, hats, pets and banners; purchases and the equipped loadout persist at `users/{uid}/cosmetics/profile` and debit the shared credits document)
+         - Advanced Message Search (Ctrl+K palette with message/user/channel/server scopes, type and date filters, pinned/reaction/link filters, fuzzy matching, and saved presets plus search history per user)
+         - Xakteir Chat Desktop (`.exe`) — a deliberately thin Electron shell that embeds the online chat and adds only two things: it stays online in the system tray so messages keep arriving, and it raises a native notification plus a polished always-on-top quick-reply card. Build with `npm run electron:build:chat`.
 
 
 ## Classroom

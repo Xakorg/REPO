@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Search,
@@ -31,9 +31,10 @@ import {
   Heart,
   Smile,
 } from "lucide-react";
-import { useUser, useFirestore, useCollection, useMemoFirebase, useDoc } from "@/firebase";
+import { useUser, useFirestore, useCollection, useMemoFirebase } from "@/firebase";
 import { useToast } from "@/hooks/use-toast";
-import { collection, query, where, orderBy, limit, Timestamp, serverTimestamp } from "firebase/firestore";
+import { collection, query, where, orderBy, limit, getDocs, Timestamp, serverTimestamp } from "firebase/firestore";
+import { useRouter } from "next/navigation";
 import { addDocumentNonBlocking } from "@/firebase/non-blocking-updates";
 import { navigateTo } from "@/lib/navigation";
 import { Input } from "@/components/ui/input";
@@ -95,6 +96,7 @@ export function AdvancedSearch({ open, onClose }: AdvancedSearchProps) {
   const { user } = useUser();
   const firestore = useFirestore();
   const { toast } = useToast();
+  const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
 
   // State
@@ -208,94 +210,175 @@ export function AdvancedSearch({ open, onClose }: AdvancedSearchProps) {
     }
   }, [filters.dateFilter, filters.dateRange]);
 
-  // Build Firestore query based on search type and filters
-  const builtQuery = useMemo(() => {
-    if (!queryText.trim() || !firestore || !user) return null;
-
+  // ─────────────────────────────────────────────────────────────────────
+  // REAL SEARCH
+  // Messages actually live at chats/{chatId}/messages and server channels at
+  // servers/{serverName}/channels/{channelId} — there is no top-level
+  // "messages"/"channels" collection. We therefore gather the candidate
+  // parents a user is allowed to read, pull their recent docs, and
+  // fuzzy-filter client-side. Bounded (caps + debounce) so it stays cheap.
+  // ─────────────────────────────────────────────────────────────────────
+  const runSearch = useCallback(async () => {
     const q = queryText.trim();
-    const dateRange = getDateRangeFilter();
-
-    switch (searchType) {
-      case "messages": {
-        let msgQuery: any = collection(firestore, "channels");
-        // Build query for messages across channels
-        // We query the messages subcollections
-        const conditions: any[] = [];
-        if (filters.messageType !== "all") {
-          conditions.push(where("type", "==", filters.messageType));
-        }
-        if (filters.onlyReactions) {
-          conditions.push(where("hasReactions", "==", true));
-        }
-        if (filters.onlyPinned) {
-          conditions.push(where("isPinned", "==", true));
-        }
-        if (filters.onlyLinks) {
-          conditions.push(where("hasLinks", "==", true));
-        }
-        if (filters.userFilter) {
-          conditions.push(where("uid", "==", filters.userFilter));
-        }
-        if (dateRange) {
-          conditions.push(where("timestamp", ">=", dateRange.start));
-          conditions.push(where("timestamp", "<=", dateRange.end));
-        }
-
-        const baseQuery = conditions.length > 0
-          ? query(collection(firestore, "messages"), ...conditions, orderBy("timestamp", "desc"), limit(50))
-          : query(collection(firestore, "messages"), orderBy("timestamp", "desc"), limit(50));
-        return baseQuery;
-      }
-      case "users": {
-        return query(
-          collection(firestore, "users"),
-          where("displayName", ">=", q),
-          orderBy("displayName"),
-          limit(20)
-        );
-      }
-      case "channels": {
-        return query(
-          collection(firestore, "channels"),
-          where("name", ">=", q),
-          orderBy("name"),
-          limit(20)
-        );
-      }
-      case "servers": {
-        return query(
-          collection(firestore, "servers"),
-          where("name", ">=", q),
-          orderBy("name"),
-          limit(20)
-        );
-      }
-      default:
-        return null;
-    }
-  }, [queryText, searchType, filters, firestore, user, getDateRangeFilter]);
-
-  const { data: rawResults } = useCollection(builtQuery as any);
-
-  // Process and fuzzy-filter results
-  useEffect(() => {
-    if (!rawResults) {
+    if (!firestore || !user || !q) {
       setResults([]);
       return;
     }
 
-    const filtered = rawResults.filter((result: SearchResult) => {
-      if (!queryText.trim()) return true;
-      return fuzzyMatch(
-        `${result.content || ""} ${result.sender || ""} ${result.senderName || ""} ${result.channelName || ""} ${result.serverName || ""}`,
-        queryText
-      );
-    });
+    setIsSearching(true);
+    const dateRange = getDateRangeFilter();
+    const collected: SearchResult[] = [];
 
-    setResults(filtered.slice(0, 50));
-  }, [rawResults, queryText, fuzzyMatch]);
+    const withinRange = (ts: any) => {
+      if (!dateRange) return true;
+      const millis = typeof ts?.toMillis === "function" ? ts.toMillis() : null;
+      if (millis === null) return true;
+      return millis >= dateRange.start.toMillis() && millis <= dateRange.end.toMillis();
+    };
 
-  // Handle search submission
+    try {
+      if (searchType === "users") {
+        const snap = await getDocs(query(collection(firestore, "users"), limit(100)));
+        snap.forEach((d) => {
+          const data = d.data() as any;
+          const name = data.displayName || data.username || "";
+          if (fuzzyMatch(`${name} ${data.username || ""} ${data.bio || ""}`, q)) {
+            collected.push({
+              id: d.id,
+              senderName: name,
+              photoURL: data.photoURL,
+              content: data.username ? `@${data.username}` : data.bio,
+            });
+          }
+        });
+      } else if (searchType === "servers") {
+        const snap = await getDocs(query(collection(firestore, "servers"), limit(100)));
+        snap.forEach((d) => {
+          const data = d.data() as any;
+          if (fuzzyMatch(`${data.name || ""} ${data.description || ""}`, q)) {
+            collected.push({
+              id: d.id,
+              serverName: data.name || d.id,
+              content: data.description,
+            });
+          }
+        });
+      } else if (searchType === "channels") {
+        const serverSnap = await getDocs(query(collection(firestore, "servers"), limit(12)));
+        await Promise.all(
+          serverSnap.docs.map(async (srv) => {
+            const srvName = (srv.data() as any).name || srv.id;
+            try {
+              const chSnap = await getDocs(
+                query(collection(firestore, "servers", srv.id, "channels"), limit(50))
+              );
+              chSnap.forEach((c) => {
+                const data = c.data() as any;
+                if (fuzzyMatch(`${data.name || ""} ${data.topic || ""}`, q)) {
+                  collected.push({
+                    id: `${srv.id}_${c.id}`,
+                    channelName: data.name || c.id,
+                    serverName: srvName,
+                    content: data.topic,
+                    type: "channel",
+                  });
+                }
+              });
+            } catch {
+              /* no access to this server's channels — skip */
+            }
+          })
+        );
+      } else {
+        // Messages: search the user's own chats plus the always-readable
+        // public channels.
+        const chatIds = new Set<string>([
+          "general",
+          "announcements",
+          "logic-lab",
+          "design",
+          "market",
+        ]);
+        try {
+          const chatSnap = await getDocs(
+            query(
+              collection(firestore, "chats"),
+              where("participants", "array-contains", user.uid),
+              limit(12)
+            )
+          );
+          chatSnap.forEach((c) => chatIds.add(c.id));
+        } catch {
+          /* participants query unavailable — fall back to public channels */
+        }
+
+        const ids = Array.from(chatIds).slice(0, 14);
+        await Promise.all(
+          ids.map(async (chatId) => {
+            try {
+              const msgSnap = await getDocs(
+                query(
+                  collection(firestore, "chats", chatId, "messages"),
+                  orderBy("timestamp", "desc"),
+                  limit(40)
+                )
+              );
+              msgSnap.forEach((m) => {
+                const data = m.data() as any;
+                const type = data.type || "text";
+                const text = data.content || data.text || "";
+                const reactions = data.reactions;
+                const hasReactions = !!reactions && Object.keys(reactions).length > 0;
+                const hasLinks = /(https?:\/\/|www\.)/i.test(text);
+
+                if (filters.messageType !== "all" && type !== filters.messageType) return;
+                if (filters.userFilter && data.senderId !== filters.userFilter && data.uid !== filters.userFilter) return;
+                if (filters.onlyReactions && !hasReactions) return;
+                if (filters.onlyPinned && data.isPinned !== true) return;
+                if (filters.onlyLinks && !hasLinks) return;
+                if (!withinRange(data.timestamp)) return;
+                if (!filters.onlyLinks && !fuzzyMatch(`${text} ${data.senderName || ""}`, q)) return;
+
+                collected.push({
+                  id: `${chatId}_${m.id}`,
+                  content: text,
+                  sender: data.senderId || data.uid,
+                  senderName: data.senderName || data.displayName || "Unknown",
+                  channelName: chatId,
+                  timestamp: data.timestamp,
+                  type,
+                  hasReactions,
+                  hasLinks,
+                  isPinned: data.isPinned === true,
+                });
+              });
+            } catch {
+              /* chat missing or unreadable — skip */
+            }
+          })
+        );
+      }
+    } catch (err) {
+      console.error("Advanced search failed:", err);
+    }
+
+    collected.sort(
+      (a, b) => (b.timestamp?.toMillis?.() || 0) - (a.timestamp?.toMillis?.() || 0)
+    );
+    setResults(collected.slice(0, 50));
+    setIsSearching(false);
+  }, [firestore, user, queryText, searchType, filters, fuzzyMatch, getDateRangeFilter]);
+
+  // Debounced live search so we never spam Firestore on every keystroke.
+  useEffect(() => {
+    if (!open) return;
+    const timer = setTimeout(() => {
+      void runSearch();
+    }, 450);
+    return () => clearTimeout(timer);
+  }, [open, runSearch]);
+
+  // Handle search submission (Enter / preset / history click)
   const handleSearch = useCallback(() => {
     if (!queryText.trim()) return;
     setIsSearching(true);
@@ -308,8 +391,8 @@ export function AdvancedSearch({ open, onClose }: AdvancedSearchProps) {
       ).catch(() => {});
     }
 
-    setTimeout(() => setIsSearching(false), 300);
-  }, [queryText, searchType, user, firestore]);
+    void runSearch();
+  }, [queryText, searchType, user, firestore, runSearch]);
 
   // Save preset
   const handleSavePreset = useCallback(() => {
@@ -351,16 +434,54 @@ export function AdvancedSearch({ open, onClose }: AdvancedSearchProps) {
   // Navigate to result
   const handleNavigate = useCallback(
     (result: SearchResult) => {
-      let path = "/chat";
-      if (result.channelName) {
-        path = `/chat/channel/${result.channelName}`;
-      } else if (result.serverName) {
-        path = `/chat/server/${result.serverName}`;
-      }
-      navigateTo(path, {});
       onClose();
+
+      // A user result → open their DM
+      if (searchType === "users") {
+        const uname = (result.senderName || "").toLowerCase();
+        if (uname) navigateTo(`/chat/dm/${uname}`, router);
+        else navigateTo("/chat", router);
+        return;
+      }
+
+      // A channel result → open that server channel
+      if (searchType === "channels" && result.serverName) {
+        navigateTo(
+          `/chat/s/${result.serverName}?c=${encodeURIComponent(result.channelName || "general")}`,
+          router
+        );
+        return;
+      }
+
+      // A server result → open the server
+      if (result.serverName && !result.channelName) {
+        navigateTo(`/chat/s/${result.serverName}`, router);
+        return;
+      }
+
+      // A message result → resolve its chat id back to a route
+      if (result.channelName) {
+        const chatId = result.channelName;
+        if (chatId.startsWith("dm_")) {
+          // DM ids are opaque (dm_<uid>_<uid>); send the user to their inbox.
+          navigateTo("/chat", router);
+          return;
+        }
+        const dash = chatId.indexOf("-");
+        if (dash > 0) {
+          const srv = chatId.slice(0, dash);
+          const chan = chatId.slice(dash + 1);
+          navigateTo(`/chat/s/${srv}?c=${encodeURIComponent(chan)}`, router);
+        } else {
+          // Bare ids (general, announcements, …) live on the default server.
+          navigateTo(`/chat/s/xakteir?c=${encodeURIComponent(chatId)}`, router);
+        }
+        return;
+      }
+
+      navigateTo("/chat", router);
     },
-    [onClose]
+    [onClose, router, searchType]
   );
 
   // Result type icon

@@ -43,7 +43,9 @@ import { ReactionPicker } from "@/components/chat/ReactionPicker";
 import { BookmarksPanel } from "@/components/chat/BookmarksPanel";
 import { DrawCanvas } from "@/components/chat/DrawCanvas";
 import { MediaGallery } from "@/components/chat/MediaGallery";
-import { Dice5, Paintbrush, Flame, MessagesSquare, Ghost, Palette, Gamepad2, BellRing, Image as ImageIcon, MonitorUp, Sparkles, Trophy, Coins, MapPin, Plus } from "lucide-react";
+import { ChatGamesBar } from "@/components/chat/ChatGamesBar";
+import { MiniGamePanel } from "@/components/chat/MiniGamePanel";
+import { Gamepad2, Sparkles } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
 export default function DirectMessagePage() {
@@ -69,6 +71,10 @@ export default function DirectMessagePage() {
   const [localNickname, setLocalNickname] = useState("");
   const [prevMsgCount, setPrevMsgCount] = useState(0);
   const [showMediaGallery, setShowMediaGallery] = useState(false);
+
+  // Mini-Games state
+  const [showGameLauncher, setShowGameLauncher] = useState(false);
+  const [activeGameType, setActiveGameType] = useState("");
 
   // Upgrade state variables
   const [explosions, setExplosions] = useState<{ id: number; emoji: string; left: number }[]>([]);
@@ -504,7 +510,9 @@ export default function DirectMessagePage() {
     setMentionCandidates([]);
   };
 
-  // Send a Firestore notification to any user by UID
+  // Send a Firestore notification to any user by UID.
+  // The chatId is attached so the desktop shell's quick-reply card can post
+  // the answer straight back into this DM.
   const sendNotification = async (toUid: string, title: string, message: string) => {
     if (!firestore || toUid === user?.uid) return;
     try {
@@ -513,7 +521,11 @@ export default function DirectMessagePage() {
         message,
         type: "xakchat",
         read: false,
-        timestamp: serverTimestamp()
+        timestamp: serverTimestamp(),
+        chatId: dmChatId || null,
+        channelName: `DM with ${personName}`,
+        senderId: user?.uid || null,
+        senderName: user?.displayName?.replace(/^@+/, "") || "Member"
       });
     } catch (e) { console.error(e); }
   };
@@ -778,6 +790,32 @@ export default function DirectMessagePage() {
     setLastMessageSentAt(now);
 
     let content = chatInput.trim();
+
+    // Mini-Games: /game <tictactoe|rps|trivia|wordle|dice>
+    if (/^\/game\b/i.test(content)) {
+      const raw = content.replace(/^\/game\b/i, "").trim().toLowerCase();
+      const aliases: Record<string, string> = {
+        "tictactoe": "tictactoe", "ttt": "tictactoe", "tic-tac-toe": "tictactoe", "tictactoes": "tictactoe",
+        "rps": "rps", "rockpaperscissors": "rps", "rock-paper-scissors": "rps",
+        "trivia": "trivia", "quiz": "trivia",
+        "wordle": "wordle", "word": "wordle",
+        "dice": "dice", "roll": "dice",
+      };
+      const resolved = aliases[raw];
+      if (!resolved) {
+        toast({
+          variant: "destructive",
+          title: "Unknown Game",
+          description: "Try /game tictactoe, /game rps, /game trivia, /game wordle or /game dice",
+        });
+        setChatInput("");
+        return;
+      }
+      setActiveGameType(resolved);
+      setShowGameLauncher(true);
+      setChatInput("");
+      return;
+    }
 
     // ── Phase 1: Dice & Coin Flip Interception ──
     if (content === "/roll") {
@@ -1941,7 +1979,8 @@ export default function DirectMessagePage() {
               </Button>
             </div>
 
-            <form onSubmit={(e) => handleSend(e)} className="flex items-end gap-3 md:gap-4">
+            <ChatGamesBar onLaunchGame={(type) => { setActiveGameType(type); setShowGameLauncher(true); }} channelId={dmChatId || undefined} serverName="dm" />
+              <form onSubmit={(e) => handleSend(e)} className="flex items-end gap-3 md:gap-4">
               <div className="flex-1 bg-black/40 border-2 border-white/10 rounded-[1.8rem] p-2 md:p-3 flex items-center gap-3 md:gap-4 relative">
                  <input 
                    type="file" 
@@ -2037,6 +2076,24 @@ export default function DirectMessagePage() {
       </div>
       
       <MediaGallery isOpen={showMediaGallery} onClose={() => setShowMediaGallery(false)} messages={messages || []} />
+      {showGameLauncher && (
+        <div
+          className="fixed inset-0 z-[310] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => { setShowGameLauncher(false); setActiveGameType(""); }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg max-h-[90vh] overflow-y-auto"
+          >
+            <MiniGamePanel
+              gameType={activeGameType}
+              channelId={dmChatId || undefined}
+              serverName="dm"
+              onClose={() => { setShowGameLauncher(false); setActiveGameType(""); }}
+            />
+          </div>
+        </div>
+      )}
     </main>
   );
 }

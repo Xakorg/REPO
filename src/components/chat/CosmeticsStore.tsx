@@ -29,8 +29,8 @@ import {
   EyeOff,
 } from "lucide-react";
 import { useUser, useFirestore, useDoc, useMemoFirebase } from "@/firebase";
-import { collection, query, doc } from "firebase/firestore";
-import { addDocumentNonBlocking } from "@/firebase/non-blocking-updates";
+import { collection, query, doc, serverTimestamp } from "firebase/firestore";
+import { addDocumentNonBlocking, setDocumentNonBlocking } from "@/firebase/non-blocking-updates";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -342,15 +342,19 @@ export function CosmeticsStore({ open, onClose }: CosmeticsStoreProps) {
   const [isPurchaseAnimating, setIsPurchaseAnimating] = useState(false);
 
   // Firestore references
-  const cosmeticsDocRef = useMemoFirebase(() => {
+  const cosmeticsProfileRef = useMemoFirebase(() => {
     if (!firestore || !user) return null;
     return doc(firestore, "users", user.uid, "cosmetics", "profile");
   }, [firestore, user]);
 
+  // NOTE: credits live in the shared `users/{uid}/credits` document that
+  // CreditsRewards owns — it must stay a document, not a subcollection.
   const creditsDocRef = useMemoFirebase(() => {
     if (!firestore || !user) return null;
-    return doc(firestore, "users", user.uid, "credits", "balance");
+    return doc(firestore, "users", user.uid, "credits");
   }, [firestore, user]);
+
+  const cosmeticsDocRef = cosmeticsProfileRef;
 
   const { data: cosmeticsData } = useDoc(cosmeticsDocRef);
   const { data: creditsData } = useDoc(creditsDocRef);
@@ -365,7 +369,7 @@ export function CosmeticsStore({ open, onClose }: CosmeticsStoreProps) {
 
   useEffect(() => {
     if (creditsData) {
-      setCredits(creditsData.amount || 0);
+      setCredits(creditsData.balance || 0);
     }
   }, [creditsData]);
 
@@ -390,17 +394,14 @@ export function CosmeticsStore({ open, onClose }: CosmeticsStoreProps) {
   // Equip / Unequip handler
   const handleEquip = useCallback(
     async (itemId: string) => {
-      if (!firestore || !user) return;
+      if (!firestore || !user || !cosmeticsProfileRef || !creditsDocRef) return;
 
       const currentlyEquipped = isEquipped(itemId);
 
       if (currentlyEquipped) {
         // Unequip
         const newEquipped = equippedItems.filter((id) => id !== itemId);
-        addDocumentNonBlocking(collection(firestore, "users", user.uid, "cosmetics"), {
-          equipped: newEquipped,
-          updatedAt: new Date(),
-        });
+        setDocumentNonBlocking(cosmeticsProfileRef, { equipped: newEquipped, updatedAt: serverTimestamp() }, { merge: true });
         setEquippedItems(newEquipped);
         setPreviewEquipped(null);
         toast({ title: "Unequipped", description: "Cosmetic removed from active slot." });
@@ -417,12 +418,22 @@ export function CosmeticsStore({ open, onClose }: CosmeticsStoreProps) {
           return;
         }
 
-        // Deduct credits
+        // Deduct credits from the shared credits doc owned by CreditsRewards.
         const newCredits = credits - item.price;
         setCredits(newCredits);
-        addDocumentNonBlocking(collection(firestore, "users", user.uid, "credits"), {
-          amount: newCredits,
-          updatedAt: new Date(),
+        setDocumentNonBlocking(creditsDocRef, {
+          balance: newCredits,
+          totalSpent: (creditsData?.totalSpent || 0) + item.price,
+          updatedAt: serverTimestamp(),
+        }, { merge: true });
+
+        // Log the spend so it shows up in the Credits & Rewards history.
+        addDocumentNonBlocking(collection(firestore, "users", user.uid, "transactions"), {
+          type: "spend",
+          amount: -item.price,
+          reason: `Purchased ${item.name}`,
+          timestamp: serverTimestamp(),
+          balanceAfter: newCredits,
         });
 
         // Add to owned
@@ -437,11 +448,11 @@ export function CosmeticsStore({ open, onClose }: CosmeticsStoreProps) {
         setIsPurchaseAnimating(true);
         setTimeout(() => setIsPurchaseAnimating(false), 1500);
 
-        addDocumentNonBlocking(collection(firestore, "users", user.uid, "cosmetics"), {
+        setDocumentNonBlocking(cosmeticsProfileRef, {
           owned: newOwned,
           equipped: newEquipped,
-          updatedAt: new Date(),
-        });
+          updatedAt: serverTimestamp(),
+        }, { merge: true });
 
         toast({
           title: "Purchase Complete!",
@@ -453,15 +464,16 @@ export function CosmeticsStore({ open, onClose }: CosmeticsStoreProps) {
         setEquippedItems(newEquipped);
         setPreviewEquipped(itemId);
 
-        addDocumentNonBlocking(collection(firestore, "users", user.uid, "cosmetics"), {
+        setDocumentNonBlocking(cosmeticsProfileRef, {
+          owned: ownedItems,
           equipped: newEquipped,
-          updatedAt: new Date(),
-        });
+          updatedAt: serverTimestamp(),
+        }, { merge: true });
 
         toast({ title: "Equipped!", description: `${CATALOG.find((i) => i.id === itemId)?.name} is now active.` });
       }
     },
-    [firestore, user, equippedItems, ownedItems, credits, isEquipped]
+    [firestore, user, equippedItems, ownedItems, credits, creditsData, isEquipped, cosmeticsProfileRef, creditsDocRef]
   );
 
   // Get equipped cosmetic type previews
@@ -718,7 +730,7 @@ export function CosmeticsStore({ open, onClose }: CosmeticsStoreProps) {
                             RARITY_GLOW[item.rarity],
                             RARITY_COLORS[item.rarity],
                             equipped && "ring-2 ring-emerald-500/50 ring-offset-1 ring-offset-zinc-950",
-                            isLegendary && "animate-pulse" style={{ animationDuration: "3s" }}
+                            isLegendary && "animate-pulse"
                           )}
                           style={isLegendary ? { animationDuration: "3s" } : {}}
                           onClick={() => handleEquip(item.id)}

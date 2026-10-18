@@ -23,7 +23,6 @@ import {
   Pin,
   ArrowDown,
   Settings,
-  Sparkles,
   Volume2,
   Copy,
   Bookmark,
@@ -37,7 +36,8 @@ import {
   BarChart2,
   Video,
   MonitorUp,
-  Flame
+  Flame,
+  Crown
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -64,7 +64,6 @@ import Room3D from "./Room3D";
 import { ChatGamesBar } from "@/components/chat/ChatGamesBar";
 import { MiniGamePanel } from "@/components/chat/MiniGamePanel";
 import { CollabCanvas } from "@/components/chat/CollabCanvas";
-import { Gamepad2, Wallet, Sparkles, Crown, Users } from "lucide-react";
 
 const SUPER_ADMIN_EMAILS = ["admin@xakteir.com", "admin2@xakteir.com"];
 
@@ -421,7 +420,9 @@ export default function ServerChatPage() {
     setMentionQuery("");
   };
 
-  // Send a notification to a user by UID
+  // Send a notification to a user by UID.
+  // chatId/channelName/serverName are attached so the desktop shell's
+  // quick-reply card knows exactly where to post the answer.
   const sendNotification = async (toUid: string, title: string, message: string) => {
     if (!firestore || toUid === user?.uid) return;
     try {
@@ -430,7 +431,12 @@ export default function ServerChatPage() {
         message,
         type: "xakchat",
         read: false,
-        timestamp: serverTimestamp()
+        timestamp: serverTimestamp(),
+        chatId: channelId,
+        channelName,
+        serverName,
+        senderId: user?.uid || null,
+        senderName: user?.displayName?.replace(/^@+/, "") || "Member"
       });
     } catch (e) { console.error(e); }
   };
@@ -473,7 +479,12 @@ export default function ServerChatPage() {
           message: content.slice(0, 100),
           type: "mention_everyone",
           read: false,
-          timestamp: serverTimestamp()
+          timestamp: serverTimestamp(),
+          chatId: channelId,
+          channelName,
+          serverName,
+          senderId: user?.uid || null,
+          senderName: user?.displayName?.replace(/^@+/, "") || "Member"
         });
       } catch (e) { console.error(e); }
     }
@@ -1028,6 +1039,39 @@ export default function ServerChatPage() {
     }
 
     let content = chatInput.trim();
+
+    // Mini-Games: /game <tictactoe|rps|trivia|wordle|dice>
+    if (/^\/game\b/i.test(content)) {
+      const raw = content.replace(/^\/game\b/i, "").trim().toLowerCase();
+      const aliases: Record<string, string> = {
+        "tictactoe": "tictactoe", "ttt": "tictactoe", "tic-tac-toe": "tictactoe", "tictactoes": "tictactoe",
+        "rps": "rps", "rockpaperscissors": "rps", "rock-paper-scissors": "rps",
+        "trivia": "trivia", "quiz": "trivia",
+        "wordle": "wordle", "word": "wordle",
+        "dice": "dice", "roll": "dice",
+      };
+      const resolved = aliases[raw];
+      if (!resolved) {
+        toast({
+          variant: "destructive",
+          title: "Unknown Game",
+          description: "Try /game tictactoe, /game rps, /game trivia, /game wordle or /game dice",
+        });
+        setChatInput("");
+        return;
+      }
+      setActiveGameType(resolved);
+      setShowGameLauncher(true);
+      setChatInput("");
+      return;
+    }
+
+    // /canvas opens the collaborative drawing board for this channel.
+    if (/^\/canvas\b/i.test(content.trim())) {
+      setShowCollabCanvas(true);
+      setChatInput("");
+      return;
+    }
 
     // Feature 2: /remind slash command
     if (content.startsWith("/remind ")) {
@@ -2522,8 +2566,23 @@ export default function ServerChatPage() {
                      <Clock className="w-4 h-4" />
                    </button>
 
+                   {/* Collaborative drawing canvas */}
+                   <button
+                     type="button"
+                     onClick={() => setShowCollabCanvas(true)}
+                     className={cn(
+                       "w-8 h-8 md:w-10 md:h-10 rounded-xl flex items-center justify-center transition-all shrink-0",
+                       showCollabCanvas
+                         ? "bg-fuchsia-500/20 text-fuchsia-400"
+                         : "bg-white/5 hover:bg-white/10 text-white/40 hover:text-white"
+                     )}
+                     title="Collaborative Canvas (or type /canvas)"
+                   >
+                     <Crown className="w-4 h-4" />
+                   </button>
+
                    <div className="relative flex-1">
-                     {/* @mention autocomplete dropdown */}
+                      {/* @mention autocomplete dropdown */}
                      {showMentionList && mentionCandidates.length > 0 && (
                        <div className="absolute bottom-full mb-2 left-0 w-64 bg-zinc-900 border border-white/10 rounded-2xl shadow-2xl overflow-hidden z-50">
                          <div className="px-3 py-1.5 text-[8px] font-black uppercase tracking-widest text-primary border-b border-white/5">Mention a member</div>
@@ -2593,12 +2652,22 @@ export default function ServerChatPage() {
 
       {/* Mini-Game Launcher */}
       {showGameLauncher && (
-        <MiniGamePanel
-          gameType={activeGameType}
-          channelId={channelId}
-          serverName={serverName}
-          onClose={() => { setShowGameLauncher(false); setActiveGameType(""); }}
-        />
+        <div
+          className="fixed inset-0 z-[310] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => { setShowGameLauncher(false); setActiveGameType(""); }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg max-h-[90vh] overflow-y-auto"
+          >
+            <MiniGamePanel
+              gameType={activeGameType}
+              channelId={channelId}
+              serverName={serverName}
+              onClose={() => { setShowGameLauncher(false); setActiveGameType(""); }}
+            />
+          </div>
+        </div>
       )}
 
       {/* Collab Canvas */}

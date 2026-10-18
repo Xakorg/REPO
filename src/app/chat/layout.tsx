@@ -41,6 +41,8 @@ import {
   Award,
   Heart,
   Flame,
+  Coins,
+  Palette,
   X
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -61,10 +63,11 @@ import { getIceServers } from "@/lib/webrtc/config";
 import { IceCandidateBuffer } from "@/lib/webrtc/ice-buffer";
 import { DesktopLauncherBar } from "@/components/chat/DesktopLauncherBar";
 import { ChatGamesBar } from "@/components/chat/ChatGamesBar";
-import { GameLauncher } from "@/components/chat/GameLauncher";
+import { MiniGamePanel } from "@/components/chat/MiniGamePanel";
 import { AdvancedSearch } from "@/components/chat/AdvancedSearch";
 import { CreditsRewards } from "@/components/chat/CreditsRewards";
 import { CosmeticsStore } from "@/components/chat/CosmeticsStore";
+import { ChatDesktopBridge } from "@/components/chat/ChatDesktopBridge";
 import { Gamepad2, Coins, Sparkles, Crown, Wallet, Palette } from "lucide-react";
 
 const SERVERS = [
@@ -1493,6 +1496,27 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
              <div className="flex gap-1.5 items-center">
                 <button onClick={() => setIsMuted(!isMuted)} className={cn("p-2 rounded-xl transition-all", isMuted ? "bg-rose-500/20 text-rose-500 hover:bg-rose-500/30" : "bg-white/5 text-white/60 hover:bg-white/10 hover:text-white")}><MicOff className="w-4 h-4" /></button>
                 <button onClick={() => setIsDeafened(!isDeafened)} className={cn("p-2 rounded-xl transition-all", isDeafened ? "bg-rose-500/20 text-rose-500 hover:bg-rose-500/30" : "bg-white/5 text-white/60 hover:bg-white/10 hover:text-white")}><HeadphoneOff className="w-4 h-4" /></button>
+                <button
+                  onClick={() => setShowCreditsRewards(true)}
+                  title="Credits & Rewards"
+                  className="p-2 rounded-xl bg-white/5 text-amber-400/80 hover:bg-amber-500/20 hover:text-amber-300 transition-all"
+                >
+                  <Coins className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => setShowCosmeticsStore(true)}
+                  title="Cosmetics Store"
+                  className="p-2 rounded-xl bg-white/5 text-fuchsia-400/80 hover:bg-fuchsia-500/20 hover:text-fuchsia-300 transition-all"
+                >
+                  <Palette className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => { setActiveGameType(""); setShowGameLauncher(true); }}
+                  title="Mini-Games"
+                  className="p-2 rounded-xl bg-white/5 text-cyan-400/80 hover:bg-cyan-500/20 hover:text-cyan-300 transition-all"
+                >
+                  <Gamepad2 className="w-4 h-4" />
+                </button>
                 <button onClick={() => setShowGlobalSettingsModal(true)} className="p-2 rounded-xl bg-white/5 text-white/60 hover:bg-white/10 hover:text-white transition-all"><Settings className="w-4 h-4" /></button>
              </div>
            </div>
@@ -2621,58 +2645,8 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
         </DialogContent>
       </Dialog>
 
-      {/* Global Search Overlay (Ctrl+K) */}
-      {showGlobalSearch && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-[300] flex items-start justify-center pt-24 px-4" onClick={() => setShowGlobalSearch(false)}>
-          <div className="w-full max-w-xl bg-[#0d0d1a] border border-white/10 rounded-3xl shadow-2xl overflow-hidden" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center gap-3 px-5 py-4 border-b border-white/5">
-              <Search className="w-5 h-5 text-primary shrink-0" />
-              <input
-                autoFocus
-                value={globalSearchQuery}
-                onChange={e => setGlobalSearchQuery(e.target.value)}
-                placeholder="Search messages, channels, members..."
-                className="flex-1 bg-transparent text-white text-sm outline-none placeholder:text-white/30"
-              />
-              <kbd className="text-[9px] bg-white/5 px-2 py-1 rounded text-white/30 font-mono">ESC</kbd>
-            </div>
-            <div className="p-3 max-h-80 overflow-y-auto">
-              {!globalSearchQuery.trim() ? (
-                <div className="space-y-1">
-                  <p className="text-[9px] font-black uppercase text-white/20 px-3 pb-2">Quick Navigation</p>
-                  {activeDms?.slice(0, 5).map(chat => (
-                    <button key={chat.id} onClick={() => { setShowGlobalSearch(false); navigateTo(`/chat/dm/${chat.participants.find((p: string) => p !== user.uid)}`, router); }} className="w-full flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-white/5 text-left transition-colors">
-                      <MessageCircle className="w-4 h-4 text-primary shrink-0" />
-                      <span className="text-sm text-white/70">DM conversation</span>
-                    </button>
-                  ))}
-                  {allServers.map(s => (
-                    <button key={s.id} onClick={() => { setShowGlobalSearch(false); navigateTo(s.href, router); }} className="w-full flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-white/5 text-left transition-colors">
-                      <Hash className="w-4 h-4 text-primary shrink-0" />
-                      <span className="text-sm text-white/70">{s.name}</span>
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <div className="space-y-1">
-                  {hubMembers?.filter((m: any) => m.displayName?.toLowerCase().includes(globalSearchQuery.toLowerCase()) || m.username?.toLowerCase().includes(globalSearchQuery.toLowerCase())).slice(0, 6).map((m: any) => (
-                    <button key={m.id} onClick={() => { setShowGlobalSearch(false); navigateTo(`/chat/dm/${m.username}`, router); }} className="w-full flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-white/5 text-left transition-colors">
-                      <div className="w-7 h-7 rounded-full bg-primary/20 flex items-center justify-center text-[10px] font-black text-primary shrink-0">{(m.displayName || '?')[0]}</div>
-                      <div>
-                        <p className="text-sm text-white font-bold">{m.displayName}</p>
-                        <p className="text-[9px] text-white/40">@{m.username}</p>
-                      </div>
-                    </button>
-                  ))}
-                  {hubMembers?.filter((m: any) => m.displayName?.toLowerCase().includes(globalSearchQuery.toLowerCase()) || m.username?.toLowerCase().includes(globalSearchQuery.toLowerCase())).length === 0 && (
-                    <p className="text-center text-white/20 text-xs italic py-6">No results for "{globalSearchQuery}"</p>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* NOTE: the old inline Ctrl+K search overlay was removed — <AdvancedSearch />
+          at the end of this tree now owns that shortcut with full filtering. */}
 
       {/* Group DM Creation Modal */}
       <Dialog open={showGroupDmModal} onOpenChange={setShowGroupDmModal}>
@@ -2824,14 +2798,18 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
         </DialogContent>
       </Dialog>
 
-      {/* Mini-Game Launcher */}
+      {/* Mini-Game Launcher — global entry point from the sidebar footer */}
       {showGameLauncher && (
-        <GameLauncher
-          gameType={activeGameType}
-          channelId={isServerRoute ? searchParams.get("c") || "general" : undefined}
-          serverName={activeServer}
-          onClose={() => { setShowGameLauncher(false); setActiveGameType(""); }}
-        />
+        <div className="fixed inset-0 z-[310] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => { setShowGameLauncher(false); setActiveGameType(""); }}>
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-lg max-h-[90vh] overflow-y-auto">
+            <MiniGamePanel
+              gameType={activeGameType || undefined}
+              channelId={isServerRoute ? (searchParams.get("c") || "general") : "dm"}
+              serverName={activeServer}
+              onClose={() => { setShowGameLauncher(false); setActiveGameType(""); }}
+            />
+          </div>
+        </div>
       )}
 
       {/* Credits & Rewards */}
@@ -2845,6 +2823,9 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
         open={showGlobalSearch}
         onClose={() => setShowGlobalSearch(false)}
       />
+
+      {/* Desktop (.exe) bridge — native message toasts + quick reply. No-op in the browser. */}
+      <ChatDesktopBridge />
 
       </div>
     </div>

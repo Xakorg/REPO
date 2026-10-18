@@ -474,6 +474,60 @@ service cloud.firestore {
           allow update, delete: if isSignedIn() && (resource.data.uid == request.auth.uid || get(/databases/$(database)/documents/servers/$(serverId)).data.ownerId == request.auth.uid || isAdmin());
         }
       }
+
+      // ─────────────────────────────────────────
+      // GLOBAL CREDITS LEADERBOARD
+      // Path: servers/global/leaderboard/{uid}
+      // Everyone signed in may read the board; a player may only write
+      // their own row, keyed by their uid.
+      // ─────────────────────────────────────────
+      match /leaderboard/{uid} {
+        allow read: if isSignedIn();
+        allow create, update: if isSignedIn() && uid == request.auth.uid;
+        allow delete: if isSignedIn() && uid == request.auth.uid;
+      }
+
+      // ─────────────────────────────────────────
+      // COLLABORATIVE DRAWING CANVAS
+      // Path: servers/{serverId}/canvases/{channelId}/strokes|cursors
+      // Any signed-in user can read a board; users append their own
+      // strokes/cursors and may only delete their own.
+      // ─────────────────────────────────────────
+      match /canvases/{canvasId} {
+        allow read: if isSignedIn();
+
+        match /strokes/{strokeId} {
+          allow read: if isSignedIn();
+          allow create: if isSignedIn() && request.resource.data.uid == request.auth.uid;
+          allow update, delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+        }
+
+        match /cursors/{cursorId} {
+          allow read: if isSignedIn();
+          // Cursors are ephemeral; a client owns the doc it wrote.
+          allow create, update: if isSignedIn() && request.resource.data.uid == request.auth.uid;
+          allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+        }
+      }
+    }
+
+    // ─────────────────────────────────────────────
+    // MINI-GAMES
+    // Path: games/{gameId}
+    // Signed-in users can read and play; a game doc is written only by the
+    // player who created it. Leaders read everyone, writes stay owner-only.
+    // ─────────────────────────────────────────────
+    match /games/{gameId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && request.resource.data.players is list
+        && request.auth.uid in request.resource.data.players;
+      allow update: if isSignedIn()
+        && resource.data.players is list
+        && request.auth.uid in resource.data.players;
+      allow delete: if isSignedIn()
+        && resource.data.players is list
+        && request.auth.uid in resource.data.players;
     }
 
     // ─────────────────────────────────────────────

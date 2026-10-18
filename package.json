@@ -4,11 +4,13 @@
   "private": true,
   "main": "main.js",
   "scripts": {
-    "dev": "next dev --turbopack -p 9002",
+    "dev": "next dev -p 9002",
     "electron:dev": "concurrently \"npm run dev\" \"wait-on http://localhost:9002 && cross-env ELECTRON_START_URL=http://localhost:9002/desktop electron .\"",
     "electron:build": "npm run electron:build:xakai && npm run electron:build:xakchat",
     "electron:build:xakai": "cross-env CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --config electron-builder.xakai.yml",
     "electron:build:xakchat": "cross-env CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --config electron-builder.xakchat.yml",
+    "electron:dev:chat": "cross-env XAK_CHAT_URL=http://localhost:9002/chat electron desktop/xakchat/main.js",
+    "electron:build:chat": "cross-env CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --config electron-builder.xakteir-chat.yml",
     "genkit:dev": "genkit start -- tsx src/ai/dev.ts",
     "genkit:watch": "genkit start -- tsx --watch src/ai/dev.ts",
     "build": "next build",
@@ -162,5 +164,14 @@
         "repo": "suite-desktop"
       }
     ]
+  },
+  "allowScripts": {
+    "@firebase/util@1.12.0": true,
+    "esbuild@0.27.0": true,
+    "esbuild@0.27.7": true,
+    "core-js@3.50.0": true,
+    "sharp@0.33.5": true,
+    "protobufjs@7.5.6": true,
+    "unrs-resolver@1.12.2": true
   }
 }

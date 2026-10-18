@@ -19,7 +19,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { useUser, useFirestore, useDoc, useCollection, useMemoFirebase } from "@/firebase";
-import { addDocumentNonBlocking, updateDocumentNonBlocking } from "@/firebase/non-blocking-updates";
+import { addDocumentNonBlocking, setDocumentNonBlocking } from "@/firebase/non-blocking-updates";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -212,35 +212,78 @@ export function CreditsRewards({ open, onClose }: CreditsRewardsProps) {
     return Math.floor(DAILY_BONUS_BASE * (1 + (streak * (STREAK_MULTIPLIER - 1))));
   }, [streak]);
 
+  // ─── Shared balance mutation ─────────────────────────────────
+  // Upserts the credits doc (so the very first write succeeds), logs a
+  // transaction, and keeps the public leaderboard in sync.
+  const applyCreditChange = useCallback(
+    async (opts: {
+      delta: number; // + earn, - spend
+      reason: string;
+      extraCreditsFields?: Record<string, any>;
+    }) => {
+      if (!user || !firestore) return null;
+
+      const prevBalance = userCreditsDoc.data?.balance ?? 0;
+      const newBalance = Math.max(0, prevBalance + opts.delta);
+      const isEarn = opts.delta > 0;
+
+      setDocumentNonBlocking(
+        doc(firestore, "users", user.uid, "credits"),
+        {
+          balance: newBalance,
+          totalEarned: (userCreditsDoc.data?.totalEarned ?? 0) + (isEarn ? opts.delta : 0),
+          totalSpent: (userCreditsDoc.data?.totalSpent ?? 0) + (isEarn ? 0 : Math.abs(opts.delta)),
+          ...(opts.extraCreditsFields || {}),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+
+      await addDocumentNonBlocking(collection(firestore, "users", user.uid, "transactions"), {
+        type: isEarn ? "earn" : "spend",
+        amount: opts.delta,
+        reason: opts.reason,
+        timestamp: serverTimestamp(),
+        balanceAfter: newBalance,
+      });
+
+      // Keep the public leaderboard fresh with this player's balance.
+      setDocumentNonBlocking(
+        doc(firestore, "servers", "global", "leaderboard", user.uid),
+        {
+          displayName: user.displayName || "Member",
+          photoURL: user.photoURL || "",
+          credits: newBalance,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+
+      setCoinFlipKey((k) => k + 1);
+      setAnimatingCoins(true);
+      setTimeout(() => setAnimatingCoins(false), 1500);
+
+      return newBalance;
+    },
+    [user, firestore, userCreditsDoc.data, toast]
+  );
+
   // ─── Handlers ────────────────────────────────────────────────
   const handleDailyCheckin = useCallback(async () => {
     if (!checkedInToday || !canCheckin || !user || !firestore || checkinLoading) return;
 
     setCheckinLoading(true);
     try {
-      await updateDocumentNonBlocking(doc(firestore, "users", user.uid, "credits"), {
-        dailyCheckinDate: today,
-        streak: checkedInToday ? streak + 1 : 1,
-        balance: (userCreditsDoc.data?.balance ?? 0) + dailyBonus,
-        totalEarned: (userCreditsDoc.data?.totalEarned ?? 0) + dailyBonus,
-      });
-
-      await addDocumentNonBlocking(collection(firestore, "users", user.uid, "transactions"), {
-        type: "earn",
-        amount: dailyBonus,
+      const nextStreak = checkedInToday ? streak + 1 : 1;
+      await applyCreditChange({
+        delta: dailyBonus,
         reason: checkedInToday ? "Daily bonus streak!" : "Daily check-in bonus",
-        timestamp: serverTimestamp(),
-        balanceAfter: (userCreditsDoc.data?.balance ?? 0) + dailyBonus,
+        extraCreditsFields: { dailyCheckinDate: today, streak: nextStreak },
       });
-
-      // Trigger coin animation
-      setCoinFlipKey((k) => k + 1);
-      setAnimatingCoins(true);
-      setTimeout(() => setAnimatingCoins(false), 1500);
 
       toast({
         title: "🎉 Daily Bonus!",
-        description: `+${dailyBonus} Xakteir Credits${streak > 0 ? ` (${(streak + 1)}x streak!)` : ""}`,
+        description: `+${dailyBonus} Xakteir Credits${streak > 0 ? ` (${nextStreak}x streak!)` : ""}`,
       });
     } catch (e) {
       console.error("Checkin failed:", e);
@@ -248,7 +291,7 @@ export function CreditsRewards({ open, onClose }: CreditsRewardsProps) {
     } finally {
       setCheckinLoading(false);
     }
-  }, [checkedInToday, canCheckin, user, firestore, dailyBonus, streak, checkinLoading, userCreditsDoc.data, toast]);
+  }, [checkedInToday, canCheckin, user, firestore, dailyBonus, streak, checkinLoading, today, applyCreditChange, toast]);
 
   const handleEarnCredits = useCallback(
     async (activityId: string) => {
@@ -257,22 +300,10 @@ export function CreditsRewards({ open, onClose }: CreditsRewardsProps) {
       if (!activity || activity.current < activity.goal) return;
 
       try {
-        await updateDocumentNonBlocking(doc(firestore, "users", user.uid, "credits"), {
-          balance: (userCreditsDoc.data?.balance ?? 0) + activity.reward,
-          totalEarned: (userCreditsDoc.data?.totalEarned ?? 0) + activity.reward,
-        });
-
-        await addDocumentNonBlocking(collection(firestore, "users", user.uid, "transactions"), {
-          type: "earn",
-          amount: activity.reward,
+        await applyCreditChange({
+          delta: activity.reward,
           reason: `Earned from ${activity.name}`,
-          timestamp: serverTimestamp(),
-          balanceAfter: (userCreditsDoc.data?.balance ?? 0) + activity.reward,
         });
-
-        setCoinFlipKey((k) => k + 1);
-        setAnimatingCoins(true);
-        setTimeout(() => setAnimatingCoins(false), 1500);
 
         toast({
           title: "Credits Earned!",
@@ -283,7 +314,7 @@ export function CreditsRewards({ open, onClose }: CreditsRewardsProps) {
         toast({ variant: "destructive", title: "Earn Failed", description: "Please try again." });
       }
     },
-    [user, firestore, earningActivities, userCreditsDoc.data, toast]
+    [user, firestore, earningActivities, applyCreditChange, toast]
   );
 
   const handleSpendCredits = useCallback(async () => {
@@ -295,23 +326,10 @@ export function CreditsRewards({ open, onClose }: CreditsRewardsProps) {
     }
 
     try {
-      const newBalance = balance - amount;
-      await updateDocumentNonBlocking(doc(firestore, "users", user.uid, "credits"), {
-        balance: newBalance,
-        totalSpent: (userCreditsDoc.data?.totalSpent ?? 0) + amount,
-      });
-
-      await addDocumentNonBlocking(collection(firestore, "users", user.uid, "transactions"), {
-        type: "spend",
-        amount,
+      await applyCreditChange({
+        delta: -amount,
         reason: spendTarget || "Purchase",
-        timestamp: serverTimestamp(),
-        balanceAfter: newBalance,
       });
-
-      setCoinFlipKey((k) => k + 1);
-      setAnimatingCoins(true);
-      setTimeout(() => setAnimatingCoins(false), 1500);
 
       setSpendAmount("");
       setSpendTarget("");
@@ -324,27 +342,17 @@ export function CreditsRewards({ open, onClose }: CreditsRewardsProps) {
       console.error("Spend failed:", e);
       toast({ variant: "destructive", title: "Spend Failed", description: "Please try again." });
     }
-  }, [spendAmount, spendTarget, balance, user, firestore, userCreditsDoc.data, toast]);
+  }, [spendAmount, spendTarget, balance, user, firestore, applyCreditChange, toast]);
 
   const handleRefresh = useCallback(async () => {
     if (!user || !firestore) return;
     try {
-      await updateDocumentNonBlocking(doc(firestore, "users", user.uid, "credits"), {
-        balance: (userCreditsDoc.data?.balance ?? 0) + 5,
-        totalEarned: (userCreditsDoc.data?.totalEarned ?? 0) + 5,
-      });
-      await addDocumentNonBlocking(collection(firestore, "users", user.uid, "transactions"), {
-        type: "earn",
-        amount: 5,
-        reason: "Refreshed credits",
-        timestamp: serverTimestamp(),
-        balanceAfter: (userCreditsDoc.data?.balance ?? 0) + 5,
-      });
+      await applyCreditChange({ delta: 5, reason: "Refreshed credits" });
       toast({ title: "Refreshed!", description: "+5 Xakteir Credits" });
     } catch (e) {
       toast({ variant: "destructive", title: "Refresh Failed", description: "Try again." });
     }
-  }, [user, firestore, userCreditsDoc.data, toast]);
+  }, [user, firestore, applyCreditChange, toast]);
 
   // ─── Animated Counter ────────────────────────────────────────
   const [displayBalance, setDisplayBalance] = useState(balance);
