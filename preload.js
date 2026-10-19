@@ -1,6 +1,11 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('electron', {
+  desktop: {
+    isElectron: true,
+    platform: process.platform,
+    openExternal: (url) => ipcRenderer.invoke('desktop:openExternal', url),
+  },
   window: {
     minimize: () => ipcRenderer.send('window-minimize'),
     maximize: () => ipcRenderer.send('window-maximize'),

@@ -1,14 +1,3 @@
-/**
- * ============================================================================
- * VOLTRA OS ENTERPRISE KERNEL - ELF EXECUTABLE LOADER IMPLEMENTATION
- * ============================================================================
- * 
- * This file handles parsing the ELF binary format, mapping the executable 
- * segments into isolated Virtual Memory, allocating the User Stack, and 
- * executing the Ring 0 to Ring 3 privilege drop.
- * ============================================================================
- */
-
 #include "elf.h"
 #include "vmm.h"
 #include "pmm.h"
@@ -20,152 +9,162 @@
 // INTERNAL HELPERS
 // ----------------------------------------------------------------------------
 
-/**
- * @brief Verifies the ELF Magic Number header.
- */
-static bool is_valid_elf(elf32_ehdr_t* hdr) {
-    return (hdr->e_ident[0] == ELFMAG0 &&
-            hdr->e_ident[1] == ELFMAG1 &&
-            hdr->e_ident[2] == ELFMAG2 &&
-            hdr->e_ident[3] == ELFMAG3);
+static bool is_valid_elf(const uint8_t *ident) {
+    return (ident[0] == ELFMAG0 &&
+            ident[1] == ELFMAG1 &&
+            ident[2] == ELFMAG2 &&
+            ident[3] == ELFMAG3);
 }
 
 // ----------------------------------------------------------------------------
-// CORE LOADER LOGIC
+// 64-BIT ELF LOADER (LINUX ABI COMPATIBLE)
 // ----------------------------------------------------------------------------
 
-task_struct_t* elf_load_executable(const char* path) {
-    // 1. Open the file via the VFS
-    file_t* file = vfs_open(path, 0); // O_RDONLY
-    if (!file) return NULL;
-    
-    // 2. Read the ELF Header
-    elf32_ehdr_t ehdr;
-    if (vfs_read(file, &ehdr, sizeof(elf32_ehdr_t)) != sizeof(elf32_ehdr_t)) {
+task_struct_t* elf64_load_executable(const char* path, char* const argv[], char* const envp[]) {
+    (void)argv;
+    (void)envp;
+
+    // 1. Open the executable via the VFS
+    file_t* file = vfs_open(path, 0);
+    if (!file) {
+        printk("[ELF64] Failed to open executable: %s\n", path);
+        return NULL;
+    }
+
+    // 2. Read the 64-bit ELF Header
+    elf64_ehdr_t ehdr;
+    if (vfs_read(file, &ehdr, sizeof(elf64_ehdr_t)) != sizeof(elf64_ehdr_t)) {
+        printk("[ELF64] Failed to read ELF64 header: %s\n", path);
         vfs_close(file);
         return NULL;
     }
-    
-    if (!is_valid_elf(&ehdr)) {
+
+    if (!is_valid_elf(ehdr.e_ident)) {
+        printk("[ELF64] Invalid ELF magic: %s\n", path);
         vfs_close(file);
         return NULL;
     }
-    
-    // 3. Create a completely isolated Virtual Memory Space for this process
+
+    if (ehdr.e_ident[4] != ELFCLASS64) {
+        printk("[ELF64] Binary is not 64-bit (class=%d): %s\n", ehdr.e_ident[4], path);
+        vfs_close(file);
+        return NULL;
+    }
+
+    if (ehdr.e_machine != EM_X86_64) {
+        printk("[ELF64] Binary machine is not x86_64 (machine=%d): %s\n", ehdr.e_machine, path);
+        vfs_close(file);
+        return NULL;
+    }
+
+    // 3. Create isolated 64-bit Virtual Memory Space (PML4)
     pml4_t* process_pml4 = vmm_create_address_space();
     if (!process_pml4) {
         vfs_close(file);
         return NULL;
     }
-    
-    // 4. Parse the Program Headers (Segments)
-    // We must seek to the Program Header Offset (e_phoff)
+
+    // 4. Parse Program Headers (PT_LOAD segments)
     file->offset = ehdr.e_phoff;
-    
     for (int i = 0; i < ehdr.e_phnum; i++) {
-        elf32_phdr_t phdr;
-        if (vfs_read(file, &phdr, sizeof(elf32_phdr_t)) != sizeof(elf32_phdr_t)) break;
-        
-        // We only care about LOAD segments (Code, Data, BSS)
+        elf64_phdr_t phdr;
+        if (vfs_read(file, &phdr, sizeof(elf64_phdr_t)) != sizeof(elf64_phdr_t)) break;
+
         if (phdr.p_type == PT_LOAD) {
-            
-            // Calculate how many 4KB physical pages we need
-            uint32_t num_pages = (phdr.p_memsz + PAGE_SIZE - 1) / PAGE_SIZE;
-            
-            // Calculate virtual address alignment
-            uint32_t virt_base = phdr.p_vaddr & ~(PAGE_SIZE - 1);
-            uint32_t offset_in_page = phdr.p_vaddr & (PAGE_SIZE - 1);
-            
-            for (uint32_t p = 0; p < num_pages; p++) {
-                // Allocate physical RAM
+            uint64_t virt_base = phdr.p_vaddr & ~(PAGE_SIZE - 1);
+            uint64_t virt_end = (phdr.p_vaddr + phdr.p_memsz + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
+            uint64_t num_pages = (virt_end - virt_base) / PAGE_SIZE;
+            uint64_t offset_in_first_page = phdr.p_vaddr & (PAGE_SIZE - 1);
+
+            uint64_t vmm_flags = PAGE_PRESENT | PAGE_USER;
+            if (phdr.p_flags & PF_W) vmm_flags |= PAGE_WRITE;
+            if (!(phdr.p_flags & PF_X)) vmm_flags |= PAGE_NX;
+
+            uint64_t bytes_copied = 0;
+            for (uint64_t p = 0; p < num_pages; p++) {
                 page_t* phys_page = alloc_page(ZONE_NORMAL);
-                uint32_t phys_addr = page_to_phys(phys_page);
-                
-                // Set memory protection flags based on ELF headers
-                uint64_t vmm_flags = PAGE_PRESENT | PAGE_USER;
-                if (phdr.p_flags & PF_W) vmm_flags |= PAGE_WRITE;
-                if (!(phdr.p_flags & PF_X)) vmm_flags |= PAGE_NX;
-                
-                // Map the physical page into the process's PML4!
+                if (!phys_page) break;
+
+                uint64_t phys_addr = page_to_phys(phys_page);
+                memset((void*)(uintptr_t)phys_addr, 0, PAGE_SIZE);
+
+                // Map physical page into process PML4
                 vmm_map_page(process_pml4, virt_base + (p * PAGE_SIZE), phys_addr, vmm_flags);
-                
-                // If this is the first page of the segment, we must read the file data into it.
-                // We have to temporarily map this physical memory into the KERNEL so we can copy to it.
-                // For this stub, we simulate the copy.
-                if (p == 0) {
-                    // [STUB] 
-                    // uint32_t bytes_to_read = phdr.p_filesz;
-                    // uint64_t old_offset = file->offset;
-                    // file->offset = phdr.p_offset;
-                    // vfs_read(file, kernel_temp_mapping + offset_in_page, bytes_to_read);
-                    // file->offset = old_offset;
-                }
-                
-                // Handle the BSS section: If Memory Size > File Size, the remainder must be zeroed out.
-                if (phdr.p_memsz > phdr.p_filesz) {
-                    // [STUB] memset the remainder of the physical page to 0.
+
+                // Copy segment file bytes into this physical page
+                if (bytes_copied < phdr.p_filesz) {
+                    uint64_t page_offset = (p == 0) ? offset_in_first_page : 0;
+                    uint64_t space_in_page = PAGE_SIZE - page_offset;
+                    uint64_t bytes_to_read = phdr.p_filesz - bytes_copied;
+                    if (bytes_to_read > space_in_page) bytes_to_read = space_in_page;
+
+                    uint64_t old_offset = file->offset;
+                    file->offset = phdr.p_offset + bytes_copied;
+                    vfs_read(file, (void*)(uintptr_t)(phys_addr + page_offset), bytes_to_read);
+                    file->offset = old_offset;
+
+                    bytes_copied += bytes_to_read;
                 }
             }
         }
     }
-    
-    // 5. Allocate a User Space Stack
-    // Usually located near the top of the lower address space (e.g., 0xBFFFF000)
-    uint32_t user_stack_virt = 0xBFFFF000;
-    page_t* stack_page = alloc_page(ZONE_NORMAL);
-    vmm_map_page(process_pml4, user_stack_virt, page_to_phys(stack_page), PAGE_PRESENT | PAGE_WRITE | PAGE_USER);
-    
-    // 6. Create the Task Control Block (TCB)
-    // We pass a dummy entry_point because we will override the hardware context manually.
+
+    // 5. Allocate 64-bit User Space Stack (32KB near 0x00007FFFFFFFFFF0)
+    uint64_t user_stack_base = 0x00007FFFFFFF8000ULL;
+    uint64_t user_stack_top  = 0x00007FFFFFFFFFF0ULL;
+    for (uint64_t addr = user_stack_base; addr <= user_stack_top; addr += PAGE_SIZE) {
+        page_t* stack_page = alloc_page(ZONE_NORMAL);
+        if (stack_page) {
+            uint64_t phys_stack = page_to_phys(stack_page);
+            memset((void*)(uintptr_t)phys_stack, 0, PAGE_SIZE);
+            vmm_map_page(process_pml4, addr, phys_stack, PAGE_PRESENT | PAGE_WRITE | PAGE_USER);
+        }
+    }
+
+    // 6. Setup Task Control Block
     task_struct_t* task = create_task(NULL);
-    task->cr3 = process_pml4;
-    
-    // 7. Manually forge the Interrupt Return Stack Frame on the Kernel Stack!
-    // When the CFS schedules this task, the context switch assembly will execute `iret`.
-    // We must setup the stack so `iret` safely transitions us to Ring 3.
-    
-    uint32_t* stack = task->kernel_stack;
-    
-    *(--stack) = 0x23; // User Data Segment Selector (Ring 3)
-    *(--stack) = user_stack_virt + PAGE_SIZE; // User Stack Pointer (Top of the page)
-    *(--stack) = 0x0202; // EFLAGS (Interrupts enabled)
-    *(--stack) = 0x1B; // User Code Segment Selector (Ring 3)
-    *(--stack) = ehdr.e_entry; // EIP (The Entry Point from the ELF header!)
-    
-    // Push dummy general purpose registers
-    for (int i = 0; i < 8; i++) *(--stack) = 0;
-    
-    task->kernel_stack = stack;
-    
+    if (task) {
+        task->cr3 = process_pml4;
+        printk("[ELF64] Loaded %s | Entry: 0x%016llx | Stack: 0x%016llx\n", 
+               path, (unsigned long long)ehdr.e_entry, (unsigned long long)user_stack_top);
+    }
+
     vfs_close(file);
     return task;
 }
 
+task_struct_t* elf_load_executable(const char* path) {
+    return elf64_load_executable(path, NULL, NULL);
+}
+
 // ----------------------------------------------------------------------------
-// RING 3 TRANSITION
+// RING 3 PRIVILEGE DROP (64-BIT LONG MODE)
 // ----------------------------------------------------------------------------
 
-void switch_to_user_mode(uint32_t entry_point, uint32_t user_stack) {
-    // This is a manual override function used if we aren't using the CFS stack forger.
-    // It pushes the exact 5 values required by the `iret` instruction to jump to Ring 3.
+void switch_to_user_mode_64(uint64_t entry_point, uint64_t user_stack) {
     asm volatile(
-        "mov $0x23, %%ax \n\t"  // User Data Segment (0x20 | 0x3 Ring 3 RPL)
+        "cli \n\t"
+        "mov $0x1B, %%ax \n\t"  // User Data Segment (0x18 | 3 RPL)
         "mov %%ax, %%ds \n\t"
         "mov %%ax, %%es \n\t"
         "mov %%ax, %%fs \n\t"
         "mov %%ax, %%gs \n\t"
-        
-        "pushl $0x23 \n\t"      // SS
-        "pushl %0 \n\t"         // ESP
-        "pushf \n\t"            // EFLAGS
-        "popl %%eax \n\t"
-        "orl $0x200, %%eax \n\t" // Enable Interrupts in EFLAGS
-        "pushl %%eax \n\t"      // EFLAGS back on stack
-        "pushl $0x1B \n\t"      // CS (0x18 | 0x3 Ring 3 RPL)
-        "pushl %1 \n\t"         // EIP
-        "iret \n\t"             // Blastoff!
+
+        "pushq $0x1B \n\t"      // SS
+        "pushq %0 \n\t"         // RSP
+        "pushfq \n\t"           // RFLAGS
+        "popq %%rax \n\t"
+        "orq $0x200, %%rax \n\t" // Enable Interrupts (IF)
+        "pushq %%rax \n\t"      // RFLAGS back onto stack
+        "pushq $0x23 \n\t"      // CS (User Code 0x20 | 3 RPL)
+        "pushq %1 \n\t"         // RIP (Entry Point)
+        "iretq \n\t"            // Return into Ring 3 64-bit Long Mode!
         :
         : "r"(user_stack), "r"(entry_point)
-        : "memory", "eax"
+        : "memory", "rax"
     );
+}
+
+void switch_to_user_mode(uint32_t entry_point, uint32_t user_stack) {
+    switch_to_user_mode_64((uint64_t)entry_point, (uint64_t)user_stack);
 }

@@ -47,24 +47,24 @@ pml4_t* kernel_pml4 = NULL;
 // HARDWARE REGISTERS
 // ----------------------------------------------------------------------------
 static inline void load_cr3(uint64_t phys_addr) {
-    asm volatile("mov %0, %%cr3" :: "r"((uint32_t)phys_addr) : "memory");
+    asm volatile("mov %0, %%cr3" :: "r"(phys_addr) : "memory");
 }
 
 static inline uint64_t read_cr2() {
-    uint32_t val;
+    uint64_t val;
     asm volatile("mov %%cr2, %0" : "=r"(val));
     return val;
 }
 
 void vmm_flush_tlb(uint64_t virt) {
-    asm volatile("invlpg (%0)" :: "r"((uint32_t)virt) : "memory");
+    asm volatile("invlpg (%0)" :: "r"(virt) : "memory");
 }
 
 void vmm_tlb_shootdown(uint64_t virt) {
+    (void)virt;
     // In a full SMP implementation, this writes to the Local APIC ICR register
     // to trigger an Inter-Processor Interrupt (IPI) vector on other cores.
     // The other cores receive the interrupt, call vmm_flush_tlb, and return.
-    // [STUB]: APIC logic will be built in the SMP module.
 }
 
 // ----------------------------------------------------------------------------
@@ -144,7 +144,7 @@ void vmm_unmap_page(pml4_t* pml4, uint64_t virt) {
 
 pml4_t* vmm_create_address_space() {
     page_t* p = alloc_page(ZONE_NORMAL);
-    pml4_t* new_pml4 = (pml4_t*)page_to_phys(p);
+    pml4_t* new_pml4 = (pml4_t*)(uintptr_t)page_to_phys(p);
     
     // Clear lower half (User Space)
     memset(new_pml4, 0, PAGE_SIZE);
@@ -153,15 +153,17 @@ pml4_t* vmm_create_address_space() {
     // This ensures every user application shares the exact same kernel memory mappings,
     // but the PAGE_USER flag is deliberately omitted so Ring 3 apps segfault if they 
     // try to read/write to the kernel half.
-    for (int i = 256; i < 512; i++) {
-        new_pml4->entries[i] = kernel_pml4->entries[i];
+    if (kernel_pml4) {
+        for (int i = 256; i < 512; i++) {
+            new_pml4->entries[i] = kernel_pml4->entries[i];
+        }
     }
     
     return new_pml4;
 }
 
 void vmm_switch_pml4(pml4_t* pml4) {
-    load_cr3((uint64_t)pml4);
+    load_cr3((uint64_t)(uintptr_t)pml4);
 }
 
 // ----------------------------------------------------------------------------
@@ -177,6 +179,10 @@ void vmm_page_fault_handler(void* registers) {
     bool present = err_code & 0x1;
     bool rw      = err_code & 0x2;
     bool user    = err_code & 0x4;
+    (void)faulting_address;
+    (void)present;
+    (void)rw;
+    (void)user;
     
     // SCENARIO 1: Copy-on-Write (CoW) Resolution
     // If a page is marked present, but we got a Write fault, it might be CoW!

@@ -3,6 +3,12 @@
     <!-- Core Files -->
     <file>BootSplash.qml</file>
     <file>Desktop.qml</file>
+
+    <!-- Boot artwork (the real Xakteir X, from src/app/favicon.ico) -->
+    <file>assets/x-logo.png</file>
+
+    <!-- Lock screen: the stage the boot splash hands off to after OOBE -->
+    <file alias="LockScreen.qml">../../lock_screen/LockScreen.qml</file>
     <file>SystemSettings.qml</file>
     <file>WTLOverlay.qml</file>
     

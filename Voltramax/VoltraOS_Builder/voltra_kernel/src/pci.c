@@ -259,5 +259,106 @@ const char* pci_get_class_name(uint8_t class_code, uint8_t subclass) {
     if (class_code == 0x04) return "Multimedia Controller";
     if (class_code == 0x06) return "Bridge Device";
     if (class_code == 0x0C) return "Serial Bus Controller (USB/Firewire)";
+    if (class_code == 0x0D) return "Wireless Controller (Wi-Fi/BT)";
+    if (class_code == 0x0E) return "Intelligent IO Controller";
+    if (class_code == 0x07) return "Communication Controller";
+    if (class_code == 0x08) return "Generic System Peripheral";
+    if (class_code == 0x09) return "Input Device (Keyboard/Mouse/Touch)";
+    if (class_code == 0x11) return "Processor";
+    if (class_code == 0x12) return "Coprocessor";
+    if (class_code == 0x13) return "Unclassified Device";
     return "Unknown Device";
+}
+
+// ----------------------------------------------------------------------------
+// DRIVER BINDING HELPERS
+// ----------------------------------------------------------------------------
+
+pci_device_t* pci_find_device(uint16_t vendor_id, uint16_t device_id) {
+    return pci_get_device(vendor_id, device_id);
+}
+
+pci_device_t* pci_find_class(uint8_t class_code, uint8_t subclass) {
+    pci_device_t* dev = device_list_head;
+    while (dev) {
+        if (dev->class_code == class_code && dev->subclass == subclass) return dev;
+        dev = dev->next;
+    }
+    return NULL;
+}
+
+void pci_enable_device(uint16_t vendor_id, uint16_t device_id) {
+    pci_device_t* dev = pci_get_device(vendor_id, device_id);
+    if (!dev) return;
+    // Set the Command register's Memory Space Enable (bit 1) and Bus Master
+    // Enable (bit 2) so the device can be DMA'd to and drive the bus.
+    uint16_t command = pci_read_word(dev->bus, dev->slot, dev->func, PCI_COMMAND);
+    command |= 0x06;
+    pci_write_word(dev->bus, dev->slot, dev->func, PCI_COMMAND, command);
+}
+
+void pci_enable_bus_master(uint16_t vendor_id, uint16_t device_id) {
+    pci_device_t* dev = pci_get_device(vendor_id, device_id);
+    if (!dev) return;
+    uint16_t command = pci_read_word(dev->bus, dev->slot, dev->func, PCI_COMMAND);
+    command |= 0x04;
+    pci_write_word(dev->bus, dev->slot, dev->func, PCI_COMMAND, command);
+}
+
+void pci_enable_interrupt(uint16_t vendor_id, uint16_t device_id) {
+    pci_device_t* dev = pci_get_device(vendor_id, device_id);
+    if (!dev) return;
+    dev->irq_line = pci_read_byte(dev->bus, dev->slot, dev->func, PCI_INTERRUPT_LINE);
+}
+
+void* pci_map_bar(uint16_t vendor_id, uint16_t device_id, uint32_t bar_index) {
+    pci_device_t* dev = pci_get_device(vendor_id, device_id);
+    if (!dev || bar_index >= 6) return NULL;
+    if (dev->bars[bar_index].address == 0) return NULL;
+    return (void*)(uintptr_t)dev->bars[bar_index].address;
+}
+
+void pci_read_bar(uint16_t vendor_id, uint16_t device_id, uint32_t bar_index, void* buffer, uint32_t size) {
+    void* bar = pci_map_bar(vendor_id, device_id, bar_index);
+    if (!bar) return;
+    volatile uint8_t* src = (volatile uint8_t*) bar;
+    uint8_t* dst = (uint8_t*) buffer;
+    for (uint32_t i = 0; i < size; i++) dst[i] = src[i];
+}
+
+void pci_write_bar(uint16_t vendor_id, uint16_t device_id, uint32_t bar_index, const void* buffer, uint32_t size) {
+    void* bar = pci_map_bar(vendor_id, device_id, bar_index);
+    if (!bar) return;
+    volatile uint8_t* dst = (volatile uint8_t*) bar;
+    const uint8_t* src = (const uint8_t*) buffer;
+    for (uint32_t i = 0; i < size; i++) dst[i] = src[i];
+}
+
+void* pci_map_io_bar(uint16_t vendor_id, uint16_t device_id, uint32_t bar_index) {
+    pci_device_t* dev = pci_get_device(vendor_id, device_id);
+    if (!dev || bar_index >= 6) return NULL;
+    if (dev->bars[bar_index].type != PCI_BAR_TYPE_IO) return NULL;
+    return (void*)(uintptr_t)dev->bars[bar_index].address;
+}
+
+uint32_t pci_total_devices(void) { return total_devices_found; }
+
+pci_device_t* pci_device_list(void) { return device_list_head; }
+
+const char* pci_device_name(pci_device_t* dev) {
+    if (!dev) return "NULL";
+    return pci_get_class_name(dev->class_code, dev->subclass);
+}
+
+void pci_print_device_info(pci_device_t* dev) {
+    if (!dev) return;
+    char buf[16];
+    printf("  Bus "); itoa(dev->bus, buf, 10);
+    printf(":"); itoa(dev->slot, buf, 10);
+    printf(":"); itoa(dev->func, buf, 10);
+    printf("  "); printf(pci_get_class_name(dev->class_code, dev->subclass));
+    printf("  Ven:"); print_hex(dev->vendor_id);
+    printf("  Dev:"); print_hex(dev->device_id);
+    printf("  IRQ:"); itoa(dev->irq_line, buf, 10);
+    printf("\n");
 }

@@ -215,6 +215,8 @@ class PaintEngine : public QObject
     Q_PROPERTY(QVariantList recentDocuments READ recentDocuments NOTIFY recentChanged)
     Q_PROPERTY(QVariantList filterCatalogue READ filterCatalogue CONSTANT)
     Q_PROPERTY(QStringList shortcutSheet READ shortcutSheet CONSTANT)
+    Q_PROPERTY(bool imageProviderReady READ imageProviderReady NOTIFY imageProviderChanged)
+    Q_PROPERTY(int thumbSerial READ thumbSerial NOTIFY thumbSerialChanged)
 
 public:
     explicit PaintEngine(QObject *parent = nullptr);
@@ -242,6 +244,23 @@ public:
     // -----------------------------------------------------------------------
     Q_INVOKABLE QQuickItem *createCanvasItem();
     PaintCanvasItem *canvas() const { return m_canvas; }
+
+    // -----------------------------------------------------------------------
+    // Raster access for QML. QML cannot render a raw QImage, so the engine
+    // installs a QQuickImageProvider on the QML engine lazily and hands QML
+    // URLs instead. installImageProvider() must be called from QML once, with
+    // any live QML object so the engine can find the QQmlEngine that owns it;
+    // until it is, the *Url helpers return an empty string and QML simply
+    // shows a placeholder. The URLs embed thumbSerial so a repaint invalidates
+    // the provider's cache and the Image reloads.
+    // -----------------------------------------------------------------------
+    Q_INVOKABLE bool installImageProvider(QObject *anyQmlObject);
+    Q_INVOKABLE QString layerThumbUrl(int index) const;
+    Q_INVOKABLE QString brushPreviewUrl(int w, int h) const;
+    Q_INVOKABLE QString compositeUrl() const;
+    bool imageProviderReady() const { return m_providerReady; }
+    int thumbSerial() const { return m_thumbSerial; }
+    void bumpThumbSerial();
 
     // -----------------------------------------------------------------------
     // Input path (called by PaintCanvasItem, never by QML directly).
@@ -396,6 +415,8 @@ public:
     Q_INVOKABLE bool setLayerLocked(int index, bool locked);
     Q_INVOKABLE bool setLayerAlphaLocked(int index, bool locked);
     Q_INVOKABLE bool setLayerClipTo(int index, int targetIndex);
+    Q_INVOKABLE bool setLayerReference(int index, bool reference);
+    Q_INVOKABLE bool setLayerMask(int index, bool mask);
     Q_INVOKABLE bool mergeLayerDown(int index);
     Q_INVOKABLE QImage renderLayerThumbnail(int index, int w, int h) const;
     Q_INVOKABLE void clearActiveLayer();
@@ -471,6 +492,7 @@ public:
     Q_INVOKABLE void pasteClipboard();
     Q_INVOKABLE void deleteSelection();
     Q_INVOKABLE void fillSelection(const QColor &c);
+    Q_INVOKABLE QVariantMap fillSelectionGradient(const QVariantMap &spec);
     Q_INVOKABLE void strokeSelectionOutline(double width, const QColor &c);
     Q_INVOKABLE bool hasClipboard() const { return m_clipboard.valid(); }
     Q_INVOKABLE void transformSelection(double dx, double dy, double scale,
@@ -561,6 +583,8 @@ signals:
     void snapHintChanged();
     void documentClosed();
     void documentsChanged();
+    void thumbSerialChanged();
+    void imageProviderChanged();
 
 private slots:
     // Connected to InputEngine.
@@ -717,6 +741,13 @@ private:
     quint32 m_nextShapeId = 1;
 
     quint64 m_compositeSerial = 0;
+
+    // Image-provider state. m_thumbSerial is folded into every provider URL so
+    // QQuickImageProvider (which caches by URL) reloads when pixels change.
+    friend class PaintImageProvider;
+    class PaintImageProvider *m_imageProvider = nullptr;
+    bool m_providerReady = false;
+    int m_thumbSerial = 0;
 
     QString m_liveReadout;
     QElapsedTimer m_sessionClock;

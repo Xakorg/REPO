@@ -5,6 +5,7 @@
 
 #include <QFile>
 #include <QFileInfo>
+#include <QGradient>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -13,6 +14,9 @@
 #include <QPainterPath>
 #include <QPointF>
 #include <QRectF>
+#include <QQuickImageProvider>
+#include <QQmlContext>
+#include <QQmlEngine>
 #include <QStandardPaths>
 #include <QTransform>
 
@@ -20,6 +24,146 @@
 #include <cmath>
 
 namespace paint {
+
+// ===========================================================================
+// PaintImageProvider
+// ---------------------------------------------------------------------------
+// QML cannot paint a QImage and it cannot read one out of a QVariantMap, so
+// every raster the UI shows a thumbnail of is served through this provider.
+// The provider is installed on the QQmlEngine lazily (see
+// PaintEngine::installImageProvider) because the engine is not known until QML
+// is running and main.cpp is off limits to this app.
+//
+// URL grammar (the "image://paint/" prefix is stripped before requestImage):
+//
+//     layer/<index>/<serial>      one layer's resolved pixels
+//     brush/<w>/<h>/<serial>      the active brush's dab preview
+//     flat/<serial>               the flattened document
+//
+// <serial> is deliberately part of the path: QQuickImageProvider caches by
+// URL, so folding the engine's thumbSerial in forces a reload the moment the
+// document changes and does nothing the rest of the time.
+// ===========================================================================
+class PaintImageProvider : public QQuickImageProvider
+{
+public:
+    explicit PaintImageProvider(PaintEngine *engine)
+        : QQuickImageProvider(QQuickImageProvider::Image), m_engine(engine)
+    {
+    }
+
+    QImage requestImage(const QString &id, QSize *size,
+                        const QSize &requestedSize) override
+    {
+        QImage img;
+        const QStringList parts =
+            id.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+
+        if (!parts.isEmpty() && m_engine) {
+            const QString kind = parts.first();
+            if (kind == QLatin1String("layer") && parts.size() >= 2) {
+                bool ok = false;
+                const int index = parts.at(1).toInt(&ok);
+                if (ok) {
+                    PaintLayer *l = m_engine->layers().layerAt(index);
+                    if (l)
+                        img = l->resolved();
+                }
+            } else if (kind == QLatin1String("brush")) {
+                int w = 160;
+                int h = 80;
+                if (parts.size() >= 2)
+                    w = parts.at(1).toInt();
+                if (parts.size() >= 3)
+                    h = parts.at(2).toInt();
+                img = m_engine->brushPreview(qMax(8, w), qMax(8, h));
+            } else if (kind == QLatin1String("flat")) {
+                img = m_engine->layers().compositeFlat();
+            }
+        }
+
+        // A null reply makes QML log a warning and draw nothing; a 1x1
+        // transparent square is a deliberate, quiet placeholder instead.
+        if (img.isNull())
+            img = QImage(1, 1, QImage::Format_ARGB32_Premultiplied);
+
+        if (size)
+            *size = img.size();
+
+        if (requestedSize.isValid() && requestedSize.width() > 0
+            && requestedSize.height() > 0
+            && (img.width() > requestedSize.width()
+                || img.height() > requestedSize.height())) {
+            img = img.scaled(requestedSize, Qt::KeepAspectRatio,
+                             Qt::SmoothTransformation);
+        }
+        return img;
+    }
+
+private:
+    PaintEngine *m_engine = nullptr;
+};
+
+// ---------------------------------------------------------------------------
+// Installation. Any live QML object is enough to reach the QQmlEngine that
+// owns it; we never rely on qmlEngine(this) because a context-property object
+// does not carry a QML context of its own.
+// ---------------------------------------------------------------------------
+bool PaintEngine::installImageProvider(QObject *anyQmlObject)
+{
+    if (m_providerReady)
+        return true;
+
+    QQmlEngine *qml = anyQmlObject ? qmlEngine(anyQmlObject) : nullptr;
+    if (!qml && anyQmlObject) {
+        QQmlContext *c = QQmlEngine::contextForObject(anyQmlObject);
+        if (c)
+            qml = c->engine();
+    }
+
+    if (!qml)
+        return false;
+
+    m_imageProvider = new PaintImageProvider(this);
+    qml->addImageProvider(QStringLiteral("paint"), m_imageProvider);
+    m_providerReady = true;
+
+    emit imageProviderChanged();
+    bumpThumbSerial();
+    return true;
+}
+
+QString PaintEngine::layerThumbUrl(int index) const
+{
+    if (!m_providerReady)
+        return QString();
+    return QStringLiteral("image://paint/layer/%1/%2")
+        .arg(index)
+        .arg(m_thumbSerial);
+}
+
+QString PaintEngine::brushPreviewUrl(int w, int h) const
+{
+    if (!m_providerReady)
+        return QString();
+    return QStringLiteral("image://paint/brush/%1/%2/%3")
+        .arg(qMax(8, w))
+        .arg(qMax(8, h))
+        .arg(m_thumbSerial);
+}
+
+QString PaintEngine::compositeUrl() const
+{
+    if (!m_providerReady)
+        return QString();
+    return QStringLiteral("image://paint/flat/%1").arg(m_thumbSerial);
+}
+
+void PaintEngine::bumpThumbSerial()
+{
+    ++m_thumbSerial;
+    emit thumbSerialChanged();
+}
 
 namespace {
 
@@ -275,6 +419,15 @@ void PaintEngine::wireEngines()
         m_path = m_store.path();
         emit pathChanged();
     });
+
+    // ---- thumbnail cache busting ------------------------------------------
+    // Both the layer list and the brush preview are served as QQuickImageProvider
+    // URLs; the provider caches by URL, so any change to the pixels behind those
+    // thumbnails has to move the serial. These two connections are the single
+    // place that happens, rather than sprinkling bumpThumbSerial() through every
+    // mutator that might touch a layer or the brush.
+    connect(this, &PaintEngine::layersChanged, this, &PaintEngine::bumpThumbSerial);
+    connect(this, &PaintEngine::brushChanged, this, &PaintEngine::bumpThumbSerial);
 }
 
 void PaintEngine::installProviders()
@@ -1567,8 +1720,7 @@ QVariantList PaintEngine::layerList() const
         m.insert("isTextLayer", l.isTextLayer);
         m.insert("strokes", l.strokes.size());
         m.insert("bytes", double(l.bytes()));
-        m.insert("thumb", l.resolved().scaled(64, 64, Qt::KeepAspectRatio,
-                                              Qt::SmoothTransformation));
+        m.insert("thumbUrl", layerThumbUrl(i));
         out.append(m);
     }
     return out;
@@ -1720,6 +1872,42 @@ bool PaintEngine::setLayerClipTo(int index, int targetIndex)
     return ok;
 }
 
+// Reference layers are excluded from the flattened export: they exist to be
+// traced over, not to be part of the artwork. LayerEngine stores the flag but
+// has no setter for it (only the persistence path ever set it), so the engine
+// flips it here and records the change as a layer-list edit.
+bool PaintEngine::setLayerReference(int index, bool reference)
+{
+    PaintLayer *l = m_layers.layerAt(index);
+    if (!l || l->isReference == reference)
+        return false;
+    const QVector<LayerSnapshot> before = m_layers.snapshotAll();
+    l->isReference = reference;
+    recordLayerListEdit(QStringLiteral("Reference layer"), before);
+    emit layersChanged();
+    notifyDocumentChanged();
+    return true;
+}
+
+// A mask layer clips against the layer below it. That is exactly what
+// LayerEngine::setLayerMask does, so this is a thin, recorded wrapper.
+bool PaintEngine::setLayerMask(int index, bool mask)
+{
+    PaintLayer *l = m_layers.layerAt(index);
+    if (!l)
+        return false;
+    const quint32 clipTo = (mask && index > 0)
+                               ? m_layers.layers().at(index - 1).id
+                               : 0;
+    const QVector<LayerSnapshot> before = m_layers.snapshotAll();
+    if (!m_layers.setLayerMask(l->id, mask, clipTo))
+        return false;
+    recordLayerListEdit(QStringLiteral("Mask layer"), before);
+    emit layersChanged();
+    notifyDocumentChanged();
+    return true;
+}
+
 bool PaintEngine::mergeLayerDown(int index)
 {
     const QVector<LayerSnapshot> before = m_layers.snapshotAll();
@@ -1776,9 +1964,111 @@ void PaintEngine::fillActiveLayer(const QColor &c)
 }
 
 // ===========================================================================
+// Gradients
+// ===========================================================================
+// A gradient fill is a real paint operation, not a UI flourish: the stop list
+// comes from the gradient editor, the endpoints are in document space, and the
+// result is clipped by the current selection exactly like a solid fill. It is
+// recorded as one undo step and marks the document modified.
+//
+// spec keys:
+//   type        "linear" | "radial"     (default linear)
+//   start, end  {x, y} in document space (linear only; default spans the doc
+//               left-to-right at mid-height)
+//   centre      {x, y} in document space (radial only; default doc centre)
+//   radius      double                   (radial only; default half the short edge)
+//   stops       [ {pos: 0..1, colour: "#AARRGGBB"} , ... ]  (at least two)
+//   wholeLayer  bool                     (fill the whole layer when true even
+//                                        with no selection)
+QVariantMap PaintEngine::fillSelectionGradient(const QVariantMap &spec)
+{
+    QVariantMap out;
+    PaintLayer *l = m_layers.layerAt(m_layers.currentIndex());
+    if (!l) {
+        out.insert("ok", false);
+        out.insert("error", QStringLiteral("No active layer."));
+        return out;
+    }
+
+    const bool wholeLayer = spec.value("wholeLayer", false).toBool();
+    const bool hasSel = m_selection.active();
+    if (!hasSel && !wholeLayer) {
+        out.insert("ok", false);
+        out.insert("error", QStringLiteral("Make a selection first."));
+        return out;
+    }
+
+    // Tone stops. Anything that is not two or more valid colours is rejected
+    // rather than silently painted as a flat fill.
+    QGradientStops stops;
+    const QVariantList stopList = spec.value("stops").toList();
+    for (const QVariant &v : stopList) {
+        const QVariantMap m = v.toMap();
+        QColor c(m.value("colour").toString());
+        if (!c.isValid())
+            continue;
+        stops.append(QGradientStop(qBound(0.0, m.value("pos").toDouble(), 1.0), c));
+    }
+    if (stops.size() < 2) {
+        out.insert("ok", false);
+        out.insert("error", QStringLiteral("A gradient needs at least two stops."));
+        return out;
+    }
+    std::sort(stops.begin(), stops.end(),
+              [](const QGradientStop &a, const QGradientStop &b) {
+                  return a.first < b.first;
+              });
+
+    const QPointF docTL(0.0, 0.0);
+    const QPointF docBR(double(m_size.width()), double(m_size.height()));
+
+    QGradient gradient;
+    const QString type = spec.value("type", QStringLiteral("linear")).toString();
+    if (type == QLatin1String("radial")) {
+        const QVariantMap cm = spec.value("centre").toMap();
+        QPointF centre(cm.contains("x") ? cm.value("x").toDouble() : docBR.x() * 0.5,
+                       cm.contains("y") ? cm.value("y").toDouble() : docBR.y() * 0.5);
+        double radius = spec.value("radius", 0.0).toDouble();
+        if (radius <= 0.0)
+            radius = qMin(docBR.x(), docBR.y()) * 0.5;
+        gradient = QRadialGradient(centre, qMax(1.0, radius));
+    } else {
+        const QVariantMap sm = spec.value("start").toMap();
+        const QVariantMap em = spec.value("end").toMap();
+        const QPointF start(sm.contains("x") ? sm.value("x").toDouble() : docTL.x(),
+                            sm.contains("y") ? sm.value("y").toDouble() : docBR.y() * 0.5);
+        const QPointF end(em.contains("x") ? em.value("x").toDouble() : docBR.x(),
+                          em.contains("y") ? em.value("y").toDouble() : docBR.y() * 0.5);
+        gradient = QLinearGradient(start, end);
+    }
+    gradient.setStops(stops);
+
+    const quint32 layerId = l->id;
+    const QImage before = l->base;
+    QImage &base = m_layers.baseOf(layerId);
+
+    QPainter p(&base);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    if (hasSel) {
+        if (m_selection.mode() == SelectReplace)
+            p.setCompositionMode(QPainter::CompositionMode_Source);
+        p.setClipPath(m_selection.clipPath());
+    }
+    p.fillRect(QRectF(docTL, docBR), gradient);
+    p.end();
+
+    m_layers.invalidate(layerId);
+    recordBaseEdit(QStringLiteral("Gradient fill"), layerId, before);
+    notifyDocumentChanged();
+    setStatus(QStringLiteral("Gradient fill applied"));
+
+    out.insert("ok", true);
+    return out;
+}
+
+// ===========================================================================
 // Brush
 // ===========================================================================
-
 void PaintEngine::setBrushSize(double v) { m_brush.setSize(qMax(0.5, v)); emit brushChanged(); }
 void PaintEngine::setBrushFlow(double v) { m_brush.setFlow(qBound(0.0, v, 1.0)); emit brushChanged(); }
 void PaintEngine::setBrushOpacity(double v) { m_brush.setOpacity(qBound(0.0, v, 1.0)); emit brushChanged(); }

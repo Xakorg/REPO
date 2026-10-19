@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, globalShortcut, Tray, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, globalShortcut, Tray, Menu, shell } = require('electron');
 const path = require('path');
 const fs = require('fs/promises');
 const { exec } = require('child_process');
@@ -28,8 +28,13 @@ function createWindow() {
   });
 
   const isXakchat = app.getName() === "Xakchat";
-  const defaultPage = isXakchat ? 'desktop-out/chat.html' : 'desktop-out/ai-chat.html';
-  const startUrl = process.env.ELECTRON_START_URL ? process.env.ELECTRON_START_URL.replace('/desktop', isXakchat ? '/chat' : '/ai-chat') : `file://${path.join(__dirname, defaultPage)}`;
+  // The new Xakteir desktop shell lives at /desktop. During development the
+  // dev server URL is provided via ELECTRON_START_URL; otherwise we load the
+  // hosted app so the desktop build always has the latest UI.
+  const productionUrl = 'https://suite.xakteir.com/desktop';
+  const startUrl = process.env.ELECTRON_START_URL
+    ? process.env.ELECTRON_START_URL.replace('/ai-chat', '/desktop').replace('/chat', '/desktop')
+    : productionUrl;
   
   mainWindow.loadURL(startUrl);
 
@@ -221,6 +226,19 @@ ipcMain.on('set-listening-state', (event, state) => {
   }
 });
 
+// Open a URL in the user's default browser. Used by the desktop sign-in flow.
+ipcMain.handle('desktop:openExternal', async (event, url) => {
+  try {
+    if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
+      await shell.openExternal(url);
+      return { success: true };
+    }
+    return { success: false, error: 'Invalid URL' };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
 // File System IPC for Xak AI
 ipcMain.handle('read-file', async (event, filePath) => {
   try {
@@ -336,8 +354,10 @@ ipcMain.on('show-notification', (event, { title, body, replyPlaceholder, id }) =
 
 app.whenReady().then(() => {
   createWindow();
-  createOverlayWindow();
-  createQuickReplyWindow();
+  // The overlay + quick-reply windows are optional features. They are off by
+  // default in the Xakteir desktop shell but can be re-enabled via env flags.
+  if (process.env.XAK_ENABLE_OVERLAY === 'true') createOverlayWindow();
+  if (process.env.XAK_ENABLE_QUICK_REPLY === 'true') createQuickReplyWindow();
   createTray();
 
   globalShortcut.register('CommandOrControl+Space', () => {
@@ -353,6 +373,7 @@ app.whenReady().then(() => {
   });
 
   globalShortcut.register('Alt+C', () => {
+    if (process.env.XAK_ENABLE_QUICK_REPLY !== 'true') return;
     if (quickReplyWindow) {
       if (quickReplyWindow.isVisible()) {
         quickReplyWindow.hide();

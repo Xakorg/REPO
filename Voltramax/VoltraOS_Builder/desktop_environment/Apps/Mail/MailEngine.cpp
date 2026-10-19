@@ -1,11 +1,13 @@
 #include "MailEngine.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalServer>
@@ -764,8 +766,12 @@ void MailEngine::resolveCredential(const QString &credentialId)
         }
 
         const QJsonObject root = QJsonDocument::fromJson(raw).object();
-        const QString secret = root.value(QStringLiteral("value")).toString(
-            root.value(QStringLiteral("password")).toString());
+        // The route returns `{ secret, purpose, credentialId }`. The older
+        // `value`/`password` fallbacks stay for entries written by older
+        // builds of the vault POST route.
+        const QString secret = root.value(QStringLiteral("secret")).toString(
+            root.value(QStringLiteral("value")).toString(
+                root.value(QStringLiteral("password")).toString()));
 
         if (secret.isEmpty()) {
             setError(QStringLiteral("That credential has no value stored."));
@@ -1125,10 +1131,20 @@ void MailEngine::sendMessage(const QVariantMap &payload)
 /**
  * Decrypts a whole thread in place.
  *
- * The key is fetched from the vault server-side and handed straight to the
- * crypto layer through a local variable. It is not stored on the engine, not
- * emitted, and not passed to QML - the only thing QML ever observes is that
- * `bodyText` went from empty to populated.
+ * Three real round trips, in order:
+ *
+ *   1. POST /api/mail/decrypt  -> the cipher envelopes plus the AAD string the
+ *      server re-derives from the stored headers (so it always matches the
+ *      value the encrypt path bound into the tag).
+ *   2. GET  /api/mail/vault    -> the credential reference list, scanned for
+ *      the entry annotated `purpose = "mail-aes-key"`.
+ *   3. GET  /api/mail/vault/{id}?purpose=mail-aes-key -> the 32-byte key.
+ *
+ * The key lives in a local variable for the length of step 4 and is then
+ * dropped: it is never stored on the engine, never written to SQLite, never
+ * emitted as a signal, and never passed to QML. What crosses the QML
+ * boundary is plaintext (already readable by this user) or a per-message
+ * reason why it could not be opened.
  */
 void MailEngine::decryptThreadMessage(const QString &threadId)
 {
@@ -1138,15 +1154,309 @@ void MailEngine::decryptThreadMessage(const QString &threadId)
         setError(QStringLiteral("Sign in to Xakteir before decrypting messages."));
         return;
     }
+    if (m_decryptPending.contains(threadId))
+        return; // a pass for this thread is already in flight
 
-    Q_UNUSED(threadId);
-    // Resolution order: the account's credential reference (stored on the
-    // account row) -> /api/mail/vault/{id} -> MailCrypto::decrypt. The
-    // vault round trip is asynchronous, so the refresh below is driven from
-    // the credentialResolved path rather than here.
-    setError(QStringLiteral(
-        "Enter the encryption key for this account in Settings > Accounts to "
-        "decrypt its messages."));
+    const QList<MailMessageData> thread = m_cache->threadMessages(threadId);
+    QStringList ids;
+    QString address;
+    for (const MailMessageData &message : thread) {
+        if (!message.isEncrypted || message.ciphertext.isEmpty())
+            continue;
+        ids.append(message.id);
+        if (address.isEmpty() && !message.accountId.isEmpty())
+            address = m_cache->account(message.accountId).address;
+    }
+    if (ids.isEmpty()) {
+        // Nothing encrypted: report an empty pass so the reader clears its
+        // banner instead of waiting for a signal that will never come.
+        emit threadDecrypted(threadId, QVariantList());
+        return;
+    }
+
+    m_decryptPending.insert(threadId);
+
+    // Step 1: cipher envelopes. This does not depend on the key, so it goes
+    // first; the vault lookup chains from its completion.
+    QJsonObject body;
+    body.insert(QStringLiteral("messageIds"), QJsonArray::fromStringList(ids));
+
+    QNetworkRequest request(QUrl(m_baseUrl + QStringLiteral("/api/mail/decrypt")));
+    request.setRawHeader("Authorization", QStringLiteral("Bearer %1").arg(m_authToken).toUtf8());
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
+    request.setTransferTimeout(20000);
+
+    QNetworkReply *reply = m_nam->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
+    connect(reply, &QNetworkReply::finished, this, [this, threadId, address, reply]() {
+        reply->deleteLater();
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QByteArray raw = reply->readAll();
+
+        if (status == 401 || status == 403) {
+            abortDecrypt(threadId,
+                         QStringLiteral("Your session has expired. Sign in again to decrypt messages."));
+            return;
+        }
+        if (status < 200 || status >= 300) {
+            const QJsonObject object = QJsonDocument::fromJson(raw).object();
+            abortDecrypt(threadId, object.value(QStringLiteral("error")).toString(
+                             QStringLiteral("The encrypted bodies could not be read (HTTP %1).")
+                                 .arg(status)));
+            return;
+        }
+
+        const QJsonArray envelopes =
+            QJsonDocument::fromJson(raw).object().value(QStringLiteral("messages")).toArray();
+        if (envelopes.isEmpty()) {
+            abortDecrypt(threadId,
+                         QStringLiteral("The server returned no decrypt envelopes for this thread."));
+            return;
+        }
+        fetchDecryptKey(threadId, envelopes, address);
+    });
+}
+
+/**
+ * Step 2+3: find the vault entry annotated `mail-aes-key`, then read its
+ * secret. The list call is a reference read (ids, services, purposes - no
+ * values), so only the final call touches a secret.
+ */
+void MailEngine::fetchDecryptKey(const QString &threadId, const QJsonArray &envelopes,
+                                 const QString &address)
+{
+    QNetworkRequest request(QUrl(m_baseUrl + QStringLiteral("/api/mail/vault")));
+    request.setRawHeader("Authorization", QStringLiteral("Bearer %1").arg(m_authToken).toUtf8());
+    request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
+    request.setTransferTimeout(15000);
+
+    QNetworkReply *reply = m_nam->get(request);
+    connect(reply, &QNetworkReply::finished, this, [this, threadId, envelopes, address, reply]() {
+        reply->deleteLater();
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QByteArray raw = reply->readAll();
+
+        if (status == 401 || status == 403) {
+            abortDecrypt(threadId,
+                         QStringLiteral("Your session has expired. Sign in again to decrypt messages."));
+            return;
+        }
+        if (status < 200 || status >= 300) {
+            const QJsonObject object = QJsonDocument::fromJson(raw).object();
+            abortDecrypt(threadId, object.value(QStringLiteral("error")).toString(
+                             QStringLiteral("The credential vault could not be read (HTTP %1).")
+                                 .arg(status)));
+            return;
+        }
+
+        const QJsonObject root = QJsonDocument::fromJson(raw).object();
+        const QJsonValue items = root.contains(QStringLiteral("credentials"))
+            ? root.value(QStringLiteral("credentials"))
+            : QJsonValue(root.value(QStringLiteral("items")));
+
+        // Prefer the key whose `account` field names this mailbox; fall back
+        // to the first `mail-aes-key` entry so a single-key setup still works
+        // when the entry was created without a mailbox annotation.
+        QString credentialId;
+        QString fallbackId;
+        if (items.isArray()) {
+            for (const QJsonValue &value : items.toArray()) {
+                const QJsonObject item = value.toObject();
+                if (item.value(QStringLiteral("purpose")).toString()
+                        != QStringLiteral("mail-aes-key"))
+                    continue;
+                const QString id = item.value(QStringLiteral("id")).toString();
+                if (id.isEmpty())
+                    continue;
+                if (fallbackId.isEmpty())
+                    fallbackId = id;
+                const QString account = item.value(QStringLiteral("account")).toString();
+                if (!address.isEmpty()
+                    && account.compare(address, Qt::CaseInsensitive) == 0) {
+                    credentialId = id;
+                    break;
+                }
+            }
+        }
+        if (credentialId.isEmpty())
+            credentialId = fallbackId;
+        if (credentialId.isEmpty()) {
+            abortDecrypt(threadId,
+                         QStringLiteral("No mail encryption key is linked in the vault. "
+                                        "Create a \"mail-aes-key\" entry in the Xakteir "
+                                        "Authenticator and link it to this mailbox."));
+            return;
+        }
+
+        // Step 3: the key itself. Purpose is stated explicitly so the route
+        // can refuse an entry that is annotated for a different purpose.
+        QNetworkRequest keyRequest(QUrl(m_baseUrl
+                                        + QStringLiteral("/api/mail/vault/%1?purpose=mail-aes-key")
+                                              .arg(credentialId)));
+        keyRequest.setRawHeader("Authorization",
+                                QStringLiteral("Bearer %1").arg(m_authToken).toUtf8());
+        keyRequest.setAttribute(QNetworkRequest::CacheLoadControlAttribute,
+                                QNetworkRequest::AlwaysNetwork);
+        keyRequest.setTransferTimeout(15000);
+
+        QNetworkReply *keyReply = m_nam->get(keyRequest);
+        connect(keyReply, &QNetworkReply::finished, this,
+                [this, threadId, envelopes, keyReply]() {
+                    keyReply->deleteLater();
+                    const int keyStatus =
+                        keyReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                    const QByteArray keyRaw = keyReply->readAll();
+
+                    if (keyStatus == 404) {
+                        abortDecrypt(threadId,
+                                     QStringLiteral("That encryption key is no longer in the vault."));
+                        return;
+                    }
+                    if (keyStatus < 200 || keyStatus >= 300) {
+                        const QJsonObject object = QJsonDocument::fromJson(keyRaw).object();
+                        abortDecrypt(threadId, object.value(QStringLiteral("error")).toString(
+                                         keyStatus == 401 || keyStatus == 403
+                                             ? QStringLiteral("The vault refused the encryption key "
+                                                              "read. Sign in again.")
+                                             : QStringLiteral("The encryption key could not be read "
+                                                              "(HTTP %1).")
+                                                   .arg(keyStatus)));
+                        return;
+                    }
+
+                    const QString secret =
+                        QJsonDocument::fromJson(keyRaw).object().value(QStringLiteral("secret"))
+                            .toString();
+                    if (secret.isEmpty()) {
+                        abortDecrypt(threadId,
+                                     QStringLiteral("That vault entry has no secret value. Store "
+                                                    "the AES key as a password in the Authenticator."));
+                        return;
+                    }
+                    finishDecrypt(threadId, envelopes, secret);
+                });
+    });
+}
+
+/**
+ * Step 4: verify and decrypt every envelope with the key, then hand the
+ * plaintext to QML. The key is dropped when this function returns.
+ */
+void MailEngine::finishDecrypt(const QString &threadId, const QJsonArray &envelopes,
+                               const QString &keyBase64)
+{
+    QString keyError;
+    const QByteArray key = MailCrypto::decodeBase64Strict(keyBase64, &keyError);
+    if (!keyError.isEmpty() || key.size() != 32) {
+        abortDecrypt(threadId,
+                     QStringLiteral("The mail-aes-key entry is not a base64-encoded 32-byte "
+                                    "AES-256 key. Fix the entry in the Authenticator."));
+        return;
+    }
+
+    QVariantList bodies;
+    for (const QJsonValue &value : envelopes) {
+        const QJsonObject envelope = value.toObject();
+        const QString id = envelope.value(QStringLiteral("id")).toString();
+        if (id.isEmpty())
+            continue;
+
+        QVariantMap body;
+        body.insert(QStringLiteral("id"), id);
+
+        if (!envelope.value(QStringLiteral("encrypted")).toBool()) {
+            bodies.append(body); // not encrypted: leave the row untouched
+            continue;
+        }
+        const QString envelopeError = envelope.value(QStringLiteral("error")).toString();
+        if (!envelopeError.isEmpty()) {
+            body.insert(QStringLiteral("decryptError"), envelopeError);
+            bodies.append(body);
+            continue;
+        }
+        if (envelope.value(QStringLiteral("version")).toInt(1) != 1) {
+            body.insert(QStringLiteral("decryptError"),
+                        QStringLiteral("This message uses an envelope format this build cannot "
+                                       "read. Update VoltraOS."));
+            bodies.append(body);
+            continue;
+        }
+
+        QString cryptoError;
+        const QByteArray combined =
+            MailCrypto::decodeBase64Strict(envelope.value(QStringLiteral("ciphertext")).toString(),
+                                           &cryptoError);
+        if (!cryptoError.isEmpty() || combined.size() < 16) {
+            body.insert(QStringLiteral("decryptError"),
+                        QStringLiteral("The stored ciphertext is truncated or malformed."));
+            bodies.append(body);
+            continue;
+        }
+
+        // WebCrypto returns ciphertext||tag as one blob; MailCrypto keeps the
+        // tag in its own field. Split here so the two formats meet, with the
+        // AAD the server re-derived from the stored headers.
+        MailCrypto::EncryptedPayload payload;
+        payload.ciphertext = MailCrypto::toBase64(combined.left(combined.size() - 16));
+        payload.tag = MailCrypto::toBase64(combined.right(16));
+        payload.nonce = envelope.value(QStringLiteral("iv")).toString();
+        payload.aad = envelope.value(QStringLiteral("aad")).toString();
+        payload.keyId = envelope.value(QStringLiteral("keyId")).toString();
+
+        const QByteArray plaintext = MailCrypto::decrypt(payload, key, &cryptoError);
+        if (!cryptoError.isEmpty() || plaintext.isEmpty()) {
+            body.insert(QStringLiteral("decryptError"),
+                        QStringLiteral("The message failed authentication. Either the wrong key is "
+                                       "linked or the body was modified."));
+            bodies.append(body);
+            continue;
+        }
+
+        // The stored plaintext hash survives a wrong-key guess as a distinct
+        // "altered" verdict instead of a generic failure.
+        const QString expectedHash = envelope.value(QStringLiteral("plaintextHash")).toString();
+        if (!expectedHash.isEmpty()) {
+            const QByteArray actualHash =
+                QCryptographicHash::hash(plaintext, QCryptographicHash::Sha256);
+            if (MailCrypto::toBase64(actualHash) != expectedHash) {
+                body.insert(QStringLiteral("decryptError"),
+                            QStringLiteral("The decrypted body does not match its stored hash; "
+                                           "it was altered after encryption."));
+                bodies.append(body);
+                continue;
+            }
+        }
+
+        QJsonParseError parseError;
+        const QJsonDocument parsed = QJsonDocument::fromJson(plaintext, &parseError);
+        if (parseError.error != QJsonParseError::NoError || !parsed.isObject()) {
+            body.insert(QStringLiteral("decryptError"),
+                        QStringLiteral("The decrypted payload is not the JSON envelope this "
+                                       "client expects."));
+            bodies.append(body);
+            continue;
+        }
+
+        const QJsonObject object = parsed.object();
+        body.insert(QStringLiteral("bodyText"), object.value(QStringLiteral("text")).toString());
+        body.insert(QStringLiteral("bodyHtml"), object.value(QStringLiteral("html")).toString());
+        bodies.append(body);
+    }
+
+    m_decryptPending.remove(threadId);
+    emit threadDecrypted(threadId, bodies);
+}
+
+/**
+ * One exit for every failed pass: clear the pending marker, surface the
+ * reason through the engine's error property, and tell the reader the pass
+ * ended (empty bodies -> it keeps its banner so the user can retry).
+ */
+void MailEngine::abortDecrypt(const QString &threadId, const QString &message)
+{
+    m_decryptPending.remove(threadId);
+    setError(message);
+    emit threadDecrypted(threadId, QVariantList());
 }
 
 void MailEngine::setNotifyEnabled(bool enabled)

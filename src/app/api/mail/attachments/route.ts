@@ -1,105 +1,113 @@
-import { NextRequest, NextResponse } from "next/server"
-import { mailBucket, uploadAttachment, attachmentExists } from "@/lib/mail/storage"
-import { mailDb } from "@/lib/firebase-admin"
-import { getUserFromRequest } from "@/lib/auth-helpers"
-import { toRouteError } from "@/lib/errors"
+import { NextRequest, NextResponse } from "next/server";
 
-export const runtime = "nodejs"
-export const maxDuration = 60
+import {
+  attachmentStoragePath,
+  newAttachmentId,
+  uploadAttachment,
+} from "@/lib/mail/storage";
+import { mailDb, mailRef, requireMailSessionOrBearer, toRouteError } from "@/lib/mail/server";
+
+export const runtime = "nodejs";
+export const maxDuration = 60;
 
 /**
- * ATTACHMENTS UPLOAD/DOWNLOAD
+ * ATTACHMENT UPLOAD
+ * ============================================================================
+ * `POST /api/mail/attachments` — store one file and return its identity.
  *
- * Real Firebase Storage. This route does not invent bytes and does not trust
- * client-provided content-type. The Qt client uploads here; the web client
- * may use the same helper.
+ * WHY THIS ROUTE EXISTS
+ * ---------------------
+ * Attachments are the one part of mail that does not belong in Firestore. The
+ * bytes live in Firebase Storage under `users/{uid}/mail/attachments/{id}/...`
+ * and the Firestore `MailAttachment` row is metadata only. This route is the
+ * single door for those bytes, so the object path, the digest and the storage
+ * call all come from one place:
  *
- * POST /api/mail/attachments
- * - multipart/form-data: file + messageId? + accountId? + draftId?
- * - returns { ok, attachmentId, storagePath, sizeBytes, contentType, digestSha256 }
+ *   - the uid is taken from the authenticated session, never from the request,
+ *     so a caller cannot place an object under another account's prefix;
+ *   - the digest is computed by `uploadAttachment` from the bytes that were
+ *     actually handed in, not from a caller-supplied hash;
+ *   - the object path is built by `attachmentStoragePath`, so the Storage rule
+ *     `request.auth.uid == request.params.uid` is always satisfiable.
+ *
+ * The read side is `GET /api/mail/attachments/[...path]/route.ts`.
+ *
+ * POST — `multipart/form-data`
+ *   file        required  the bytes
+ *   messageId?  optional  best-effort flag on the owning message row
+ *   draftId?    optional  best-effort flag on the owning draft row
+ * Responds with
+ *   { ok, attachmentId, storagePath, sizeBytes, contentType, digestSha256 }
  */
+
 export async function POST(req: NextRequest) {
   try {
-    const user = await getUserFromRequest(req)
-    if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    const session = await requireMailSessionOrBearer(req);
 
-    const form = await req.formData()
-    const file = form.get("file") as File | null
-    if (!file) return NextResponse.json({ error: "No file provided" }, { status: 400 })
+    const form = await req.formData();
+    const file = form.get("file") as File | null;
+    if (!file) {
+      return NextResponse.json({ error: "No file provided." }, { status: 400 });
+    }
 
-    const messageId = (form.get("messageId") as string) || null
-    const draftId = (form.get("draftId") as string) || null
-    const accountId = (form.get("accountId") as string) || null
+    const messageId = asOptionalString(form.get("messageId"));
+    const draftId = asOptionalString(form.get("draftId"));
 
-    const bytes = Buffer.from(await file.arrayBuffer())
-    if (bytes.length === 0) return NextResponse.json({ error: "Empty file" }, { status: 400 })
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (bytes.length === 0) {
+      return NextResponse.json({ error: "The uploaded file is empty." }, { status: 400 });
+    }
 
-    const name = file.name || "attachment"
-    const contentType = file.type || undefined
+    const fileName = file.name || "attachment";
+    const mimeType = file.type || "application/octet-stream";
+    const attachmentId = newAttachmentId();
+    const storagePath = attachmentStoragePath(session.uid, attachmentId, fileName);
 
     const result = await uploadAttachment({
-      uid: user.uid,
-      fileName: name,
-      contentType,
+      storagePath,
       bytes,
-      messageId,
-      draftId,
-      accountId,
-    })
+      mimeType,
+      fileName,
+      private: true,
+    });
 
-    // Best-effort bookkeeping: mark message/draft hasAttachments if provided
+    // Best-effort bookkeeping. A failed flag is not a failed upload: the bytes
+    // are already durable, and the attachment row is written by the sync push.
     try {
-      const db = mailDb()
+      const db = mailDb();
       if (messageId) {
-        await db.collection("users").doc(user.uid).collection("mails").doc(messageId).set(
+        await mailRef(db, session.uid, "messages", messageId).set(
           { hasAttachments: true, updatedAt: Date.now() },
-          { merge: true }
-        )
+          { merge: true },
+        );
       }
       if (draftId) {
-        await db.collection("users").doc(user.uid).collection("mails").doc(draftId).set(
+        await mailRef(db, session.uid, "drafts", draftId).set(
           { hasAttachments: true, updatedAt: Date.now() },
-          { merge: true }
-        )
+          { merge: true },
+        );
       }
-    } catch {}
+    } catch {
+      // Intentionally swallowed: see the comment above.
+    }
 
-    return NextResponse.json({ ok: true, ...result })
-  } catch (e) {
-    const r = toRouteError(e)
-    return NextResponse.json(r.body, { status: r.status })
+    return NextResponse.json({
+      ok: true,
+      attachmentId,
+      storagePath: result.storagePath,
+      sizeBytes: result.sizeBytes,
+      contentType: result.contentType,
+      digestSha256: result.sha256,
+    });
+  } catch (error) {
+    const routeError = toRouteError(error, "POST /api/mail/attachments");
+    return NextResponse.json(routeError.body, { status: routeError.status });
   }
 }
 
-/**
- * GET /api/mail/attachments/[id]
- * Downloads by attachment id. The id is the storage object name suffix or we
- * can look up; minimal pass-through: if bucket allows, stream. Here we return
- * 501 to force Qt client to use its own download path? But we must be real.
- * Return the signed URL or bytes? Keep simple: redirect to signed URL.
- */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
-  try {
-    const user = await getUserFromRequest(req)
-    if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-
-    const id = params.id
-    if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 })
-
-    const bucket = mailBucket()
-    const [exists] = await bucket.file(id).exists()
-    if (!exists) {
-      // try path-based? no. just 404
-      return NextResponse.json({ error: "Not found" }, { status: 404 })
-    }
-
-    const [url] = await bucket.file(id).getSignedUrl({
-      action: "read",
-      expires: Date.now() + 300000,
-    })
-    return NextResponse.redirect(url)
-  } catch (e) {
-    const r = toRouteError(e)
-    return NextResponse.json(r.body, { status: r.status })
-  }
+/** A trimmed, non-empty form field, or null. Empty strings are not values. */
+function asOptionalString(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
 }

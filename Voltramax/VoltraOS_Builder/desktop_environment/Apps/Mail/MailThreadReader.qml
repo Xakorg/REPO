@@ -116,6 +116,16 @@ Rectangle {
 
     /** Picks the body to show: HTML when present, plain text otherwise. */
     function bodyOf(message) {
+        if (message.decryptError) {
+            /* Shown in place of the body for a message whose decrypt pass
+               failed. Escaped like plain text: the reason is engine copy,
+               but treat it as untrusted anyway. */
+            var reason = String(message.decryptError)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+            return "<p style=\"color:#ffb020\"><i>Could not decrypt: " + reason + "</i></p>"
+        }
         if (message.isEncrypted) {
             return "<p><i>This message is encrypted.</i></p>"
         }
@@ -341,7 +351,7 @@ Rectangle {
                 Text {
                     visible: reader.needsDecrypt
                     Layout.fillWidth: true
-                    text: "This message is encrypted. Enter the key from your Xakteir vault to read it."
+                    text: "This message is encrypted. Decrypt it with the key stored in your Xakteir vault."
                     color: "#ffd166"
                     font.pixelSize: 12
                     wrapMode: Text.WordWrap
@@ -351,9 +361,12 @@ Rectangle {
                     visible: reader.needsDecrypt
                     text: "Decrypt"
                     onClicked: {
-                        /* The engine resolves the key through the vault API
-                           and hands the plaintext back as a plain string;
-                           no key material is ever present in QML. */
+                        /* The engine fetches the cipher envelopes, resolves
+                           the mail-aes-key entry in the vault, and decrypts
+                           on the C++ side; the result arrives through
+                           onThreadDecrypted. No key material ever enters QML.
+                           The banner hides while the pass runs and comes
+                           back if it failed. */
                         MailEngine.decryptThreadMessage(reader.threadId)
                         reader.needsDecrypt = false
                     }
@@ -803,6 +816,46 @@ Rectangle {
         target: MailEngine
         function onSelectionChanged() {
             reader.reload()
+        }
+
+        /* The engine's decrypt pass finished. The key never crosses this
+           boundary; only plaintext for this user, or a per-message reason
+           why it could not be opened, does. */
+        function onThreadDecrypted(threadId, bodies) {
+            if (threadId !== reader.threadId)
+                return
+            if (bodies.length === 0) {
+                /* Nothing opened (usually a failure that already set
+                   lastError): keep the banner so the user can retry. */
+                reader.needsDecrypt = reader.messages.length > 0 &&
+                    reader.messages[reader.messages.length - 1].isEncrypted === true
+                return
+            }
+            var byId = {}
+            for (var i = 0; i < bodies.length; i++)
+                byId[bodies[i].id] = bodies[i]
+            var next = []
+            var anyFailed = false
+            for (var j = 0; j < reader.messages.length; j++) {
+                var m = reader.messages[j]
+                var b = byId[m.id]
+                if (b) {
+                    if (b.bodyText !== undefined) {
+                        m.bodyText = b.bodyText
+                        m.bodyHtml = b.bodyHtml
+                        m.decryptError = ""
+                        m.isEncrypted = false
+                    } else if (b.decryptError) {
+                        /* Reason stays on the row so bodyOf renders it in
+                           place; the row keeps its encrypted flag. */
+                        m.decryptError = b.decryptError
+                        anyFailed = true
+                    }
+                }
+                next.push(m)
+            }
+            reader.messages = next
+            reader.needsDecrypt = anyFailed
         }
     }
 }

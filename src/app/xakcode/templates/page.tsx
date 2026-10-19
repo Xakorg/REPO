@@ -5,31 +5,33 @@ import { useXakCode } from "../context";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import {
   LayoutGrid,
-  Download,
   Loader2,
-  Star,
-  Eye,
   Wand2,
   FolderTree,
   ArrowRight,
   Crown,
+  Eye,
 } from "lucide-react";
 
 export default function TemplatesPage() {
-  const { templates, handleCreateFromTemplate, activeProject } = useXakCode();
-  const { toast } = useToast();
-  const [selectedTemplate, setSelectedTemplate] = useState<string | null>(null);
+  const { templates, handleCreateFromTemplate } = useXakCode();
+  const [previewing, setPreviewing] = useState<string | null>(null);
   const [applying, setApplying] = useState<string | null>(null);
+  const [pendingApply, setPendingApply] = useState<string | null>(null);
 
   const handleApply = async (templateId: string) => {
     setApplying(templateId);
+    setPendingApply(null);
     await handleCreateFromTemplate(templateId);
     setApplying(null);
+  };
+
+  // Applying a template overwrites the files it ships, so ask first.
+  const requestApply = (templateId: string) => {
+    setPendingApply((current) => (current === templateId ? null : templateId));
   };
 
   const featuredTemplates = templates.filter((t) => t.featured);
@@ -62,9 +64,9 @@ export default function TemplatesPage() {
                   key={template.id}
                   className={cn(
                     "bg-zinc-900/40 border-white/5 p-6 rounded-2xl space-y-4 transition-all hover:border-sky-500/30 cursor-pointer group",
-                    selectedTemplate === template.id && "border-sky-500/30"
+                    previewing === template.id && "border-sky-500/30"
                   )}
-                  onClick={() => setSelectedTemplate(selectedTemplate === template.id ? null : template.id)}
+                  onClick={() => setPreviewing(previewing === template.id ? null : template.id)}
                 >
                   {/* Preview Card */}
                   <div className="flex items-start gap-4">
@@ -72,9 +74,10 @@ export default function TemplatesPage() {
                       {template.icon}
                     </div>
                     <div className="flex-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <h3 className="text-base font-black text-white group-hover:text-sky-400 transition-colors">{template.name}</h3>
-                        <Badge className="bg-amber-500/20 text-amber-400 border-none text-[7px] font-bold">★ FEATURED</Badge>
+                        <Badge className="bg-amber-500/20 text-amber-400 border-none text-[7px] font-bold">FEATURED</Badge>
+                        <Badge variant="outline" className="text-[7px] border-white/10 text-white/40">{template.category}</Badge>
                       </div>
                       <p className="text-[10px] text-white/50 leading-relaxed mt-1">{template.description}</p>
                     </div>
@@ -82,14 +85,14 @@ export default function TemplatesPage() {
                   </div>
 
                   {/* Expanded Preview */}
-                  {selectedTemplate === template.id && (
+                  {previewing === template.id && (
                     <div className="border-t border-white/5 pt-4 space-y-3">
                       <div className="bg-black/40 rounded-xl p-4 border border-white/5 font-mono text-[9px] leading-relaxed text-white/60 max-h-40 overflow-y-auto">
-                        <p className="text-sky-400 mb-1">// Preview of {template.name}</p>
+                        <p className="text-sky-400 mb-1">// {Object.keys(template.files).length} file(s) in this template</p>
                         {Object.keys(template.files).map((fileName) => (
                           <div key={fileName} className="mb-2">
                             <p className="text-emerald-400">{fileName}</p>
-                            <p className="text-white/40">{template.files[fileName]?.slice(0, 120)}...</p>
+                            <p className="text-white/40 whitespace-pre-wrap">{template.files[fileName].slice(0, 200)}</p>
                           </div>
                         ))}
                       </div>
@@ -121,23 +124,59 @@ export default function TemplatesPage() {
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             {otherTemplates.map((template) => (
-              <Card
+              <div
                 key={template.id}
-                className="bg-zinc-900/40 border-white/5 p-4 rounded-xl space-y-3 transition-all hover:border-white/15 cursor-pointer group"
-                onClick={() => handleApply(template.id)}
+                className={cn(
+                  "bg-zinc-900/40 border border-white/5 p-4 rounded-xl space-y-3 transition-all group",
+                  pendingApply === template.id ? "border-amber-500/40" : "hover:border-white/15",
+                )}
               >
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-white/5 flex items-center justify-center text-xl group-hover:scale-110 transition-transform">
-                    {template.icon}
+                <button
+                  disabled={!!applying}
+                  onClick={() => requestApply(template.id)}
+                  className="w-full text-left space-y-3 disabled:opacity-60"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-white/5 flex items-center justify-center text-xl group-hover:scale-110 transition-transform">
+                      {template.icon}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <h4 className="text-xs font-black text-white truncate">{template.name}</h4>
+                      <p className="text-[8px] text-white/30">{template.category}</p>
+                    </div>
+                    {applying === template.id ? (
+                      <Loader2 className="w-4 h-4 text-sky-400 animate-spin shrink-0" />
+                    ) : (
+                      <Eye className="w-4 h-4 text-white/20 group-hover:text-sky-400 transition-colors shrink-0" />
+                    )}
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <h4 className="text-xs font-black text-white truncate">{template.name}</h4>
-                    <p className="text-[8px] text-white/30">{template.category}</p>
+                  <p className="text-[9px] text-white/40 line-clamp-2">{template.description}</p>
+                </button>
+
+                {pendingApply === template.id && (
+                  <div className="pt-2 border-t border-amber-500/20 space-y-2">
+                    <p className="text-[8px] text-amber-400/80 leading-relaxed">
+                      This overwrites {Object.keys(template.files).join(", ")} in the current project.
+                    </p>
+                    <div className="flex gap-2">
+                      <Button
+                        onClick={() => handleApply(template.id)}
+                        disabled={!!applying}
+                        className="flex-1 h-7 rounded-lg bg-amber-600 hover:bg-amber-500 text-[8px] font-black uppercase text-black"
+                      >
+                        {applying === template.id ? <Loader2 className="w-3 h-3 animate-spin" /> : "Apply"}
+                      </Button>
+                      <Button
+                        onClick={() => setPendingApply(null)}
+                        variant="outline"
+                        className="h-7 rounded-lg border-white/10 text-[8px] font-black uppercase text-white/50"
+                      >
+                        Cancel
+                      </Button>
+                    </div>
                   </div>
-                  <Download className="w-4 h-4 text-white/20 group-hover:text-sky-400 transition-colors shrink-0" />
-                </div>
-                <p className="text-[9px] text-white/40 line-clamp-2">{template.description}</p>
-              </Card>
+                )}
+              </div>
             ))}
           </div>
         </div>

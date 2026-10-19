@@ -79,6 +79,7 @@ static void enqueue_task(cfs_rq_t* rq, task_struct_t* task) {
  * @brief Removes a task from the tree (e.g., when it gets the CPU).
  */
 static void dequeue_task(cfs_rq_t* rq, task_struct_t* task) {
+    (void)task;
     // [STUB] Red-Black Tree deletion logic. 
     // In VoltraOS Phase 2, we simulate this by repopulating.
     rq->nr_running--;
@@ -111,15 +112,18 @@ task_struct_t* create_task(void (*entry_point)()) {
     
     // 2. Allocate 4KB Kernel Stack from Buddy Allocator
     page_t* stack_page = alloc_page(ZONE_NORMAL);
-    task->kernel_stack = (uint32_t*)(page_to_phys(stack_page) + PAGE_SIZE);
+    task->kernel_stack = (uint64_t*)(uintptr_t)(page_to_phys(stack_page) + PAGE_SIZE);
     
-    // 3. Setup Initial Stack Frame (Simulating an interrupt return)
-    *(--task->kernel_stack) = 0x0202; // EFLAGS (Interrupts enabled)
+    // 3. Setup Initial Stack Frame (Simulating a 64-bit interrupt return)
+    uint64_t rsp_val = (uint64_t)(uintptr_t)task->kernel_stack;
+    *(--task->kernel_stack) = 0x10;   // SS
+    *(--task->kernel_stack) = rsp_val; // RSP
+    *(--task->kernel_stack) = 0x0202; // RFLAGS (Interrupts enabled)
     *(--task->kernel_stack) = 0x08;   // CS (Kernel Code)
-    *(--task->kernel_stack) = (uint32_t)entry_point; // EIP
+    *(--task->kernel_stack) = (uint64_t)(uintptr_t)entry_point; // RIP
     
-    // Push dummy general purpose registers (EAX, ECX, EDX, EBX, ESP, EBP, ESI, EDI)
-    for (int i = 0; i < 8; i++) {
+    // Push dummy general purpose registers (r15..r8, rbp, rdi, rsi, rdx, rcx, rbx, rax)
+    for (int i = 0; i < 15; i++) {
         *(--task->kernel_stack) = 0;
     }
     

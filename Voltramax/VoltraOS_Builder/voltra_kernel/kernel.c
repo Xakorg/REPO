@@ -27,6 +27,7 @@
 #include "net_stack.h"
 #include "device_manager.h"
 #include "syscall.h"
+#include "linux_syscall.h"
 
 extern void switch_to_user_mode();
 
@@ -407,7 +408,7 @@ int vfs_stat(const char* path, struct stat* buf) {
 // VOLTRAMAX BOOT SEQUENCE
 // ============================================================================
 
-void kernel_main(uint32_t magic, multiboot_info_t* mbd) {
+void kernel_main(uint64_t magic, multiboot_info_t* mbd) {
     if (magic != 0x2BADB002) return;
 
     graphics_init(mbd);
@@ -432,6 +433,7 @@ void kernel_main(uint32_t magic, multiboot_info_t* mbd) {
     
     init_idt();
     pic_remap();
+    init_linux_syscalls(); // Enable 64-bit Linux SYSCALL/SYSRET MSR registers
     draw_string_scaled(".", boot_x, boot_y, COLOR_WHITE, 0, 2); boot_x += 16;
     
     pmm_init(512 * 1024, 0x100000, 0); 

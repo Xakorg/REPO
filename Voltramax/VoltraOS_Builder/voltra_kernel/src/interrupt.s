@@ -1,21 +1,21 @@
+.code64
+
 /* 
- * Assembly Macros for generating all 32 Interrupt Service Routines!
+ * 64-Bit Interrupt Service Routines
  */
 .macro ISR_NOERRCODE num
   .global isr\num
   isr\num:
-    cli
-    push $0        # Dummy error code
-    push $\num     # Push the interrupt number
+    pushq $0        /* Dummy error code */
+    pushq $\num     /* Interrupt number */
     jmp isr_common_stub
 .endm
 
 .macro ISR_ERRCODE num
   .global isr\num
   isr\num:
-    cli
-    # The CPU already pushed the error code!
-    push $\num
+    /* CPU already pushed error code */
+    pushq $\num     /* Interrupt number */
     jmp isr_common_stub
 .endm
 
@@ -52,40 +52,75 @@ ISR_NOERRCODE 29
 ISR_NOERRCODE 30
 ISR_NOERRCODE 31
 
+/* IRQ0 (Timer) */
 .global irq0
 irq0:
-    cli
-    push $0
-    push $32
+    pushq $0
+    pushq $32
     jmp isr_common_stub
 
+/* IRQ1 (Keyboard) */
+.global irq1
+irq1:
+    pushq $0
+    pushq $33
+    jmp isr_common_stub
+
+/* IRQ12 (PS/2 Mouse) */
+.global irq12
+irq12:
+    pushq $0
+    pushq $44
+    jmp isr_common_stub
+
+/* INT 0x80 (Legacy / 32-bit Compatibility Syscall) */
 .global isr128
 isr128:
-    cli
-    push $0
-    push $128
+    pushq $0
+    pushq $128
     jmp isr_common_stub
 
-/* This stub saves the CPU state, calls C code, and restores the CPU state */
 .extern isr_handler
 isr_common_stub:
-    pusha
-    mov %ds, %ax
-    push %eax
-    mov $0x10, %ax
-    mov %ax, %ds
-    mov %ax, %es
-    mov %ax, %fs
-    mov %ax, %gs
-    
+    /* Save all 64-bit general-purpose registers */
+    pushq %rax
+    pushq %rbx
+    pushq %rcx
+    pushq %rdx
+    pushq %rsi
+    pushq %rdi
+    pushq %rbp
+    pushq %r8
+    pushq %r9
+    pushq %r10
+    pushq %r11
+    pushq %r12
+    pushq %r13
+    pushq %r14
+    pushq %r15
+
+    /* 1st argument to isr_handler(registers_t *regs) in SysV ABI is in %rdi */
+    mov %rsp, %rdi
+    cld
     call isr_handler
-    
-    pop %eax
-    mov %ax, %ds
-    mov %ax, %es
-    mov %ax, %fs
-    mov %ax, %gs
-    popa
-    add $8, %esp
-    sti
-    iret
+
+    /* Restore all registers */
+    popq %r15
+    popq %r14
+    popq %r13
+    popq %r12
+    popq %r11
+    popq %r10
+    popq %r9
+    popq %r8
+    popq %rbp
+    popq %rdi
+    popq %rsi
+    popq %rdx
+    popq %rcx
+    popq %rbx
+    popq %rax
+
+    /* Clean up error code and interrupt number */
+    addq $16, %rsp
+    iretq

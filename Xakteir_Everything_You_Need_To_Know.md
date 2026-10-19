@@ -438,6 +438,16 @@ VoltraMax is a showcase page detailing Xakteir's flagship 3-screen 5-in-1 foldin
          - Comprehensive overview of VoltraOS featuring Wayland zero-latency compositor and Wine Windows .exe compatibility
          - Deep-dive technical specifications including thermal cooling, 100Wh battery, side-firing speakers, and IR face unlock
 
+## VoltraOS Boot Sequence
+The real power-on experience of VoltraOS, built into `Voltramax/VoltraOS_Builder` and running in two stages: the Plymouth theme that owns the first seconds after kernel hand-over, then the Qt splash that owns the rest.
+          FEATURES
+          - Spec-exact 2.8 s timeline: 0.2 s black flash → glitch rainbow X logo snapping in → "VoltraOS" wordmark fading in below → lightning radiating outward → hand-off
+          - `boot_sequence/voltra.script` draws the Plymouth stage from sprites (glow, three lightning strikes, wordmark, full-frame sky flash) with a deterministic frame counter, so the animation is identical on every boot
+          - `boot_sequence/make-boot-art.ps1` generates that artwork with GDI+ (radial glow, forked lightning polylines, tracked wordmark, flash sheet) and syncs the real Xakteir X from `src/app/favicon.ico`
+          - `desktop_environment/Core/BootSplash.qml` renders the same sequence in Qt: Canvas-driven chromatic split, rainbow tint, slice tearing, radial glow, full-screen lightning Canvas with shockwave rings
+          - Hand-off is real state, not a hardcoded jump: `OOBEManager.firstBoot` reads the persisted `oobe/completed` flag, so first boot opens OOBE and every boot after that opens the lock screen
+          - OOBE completion now starts a desktop session instead of `Qt.quit()`, which used to tear down the display server the moment setup finished
+
 ## VoltraPlay
 VoltraPlay is a promotional showcase for Voltra's flagship handheld gaming console equipped with OLED display, Hall-effect joysticks, and in-game voice AI integration.
          FEATURES

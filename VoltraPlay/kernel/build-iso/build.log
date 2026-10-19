@@ -1,0 +1,25 @@
+
+ok   C gdt.c
+ok   C idt.c
+ok   C isr.c
+ok   C kernel.c
+ok   C multiboot.c
+ok   C pmm.c
+ok   C runtime.c
+ok   C serial.c
+ok   C string.c
+ok   C task.c
+ok   C timer.c
+ok   C vga.c
+ok   ASM gdt_flush.s
+ok   ASM idt_load.s
+ok   ASM isr.S
+ok   ASM task_switch.S
+ok   ASM gdt_flush.s
+ok   ASM idt_load.s
+ok   ASM isr.S
+ok   ASM task_switch.S
+ok   ASM boot.S
+===== COMPILE FAILURES: 0 =====
+ld rc=0
+kernel.bin bytes = 174748

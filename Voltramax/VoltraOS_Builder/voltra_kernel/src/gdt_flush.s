@@ -1,8 +1,8 @@
+.code64
 .global gdt_flush
 
 gdt_flush:
-    mov 4(%esp), %eax
-    lgdt (%eax)
+    lgdt (%rdi)
 
     mov $0x10, %ax
     mov %ax, %ds
@@ -10,6 +10,10 @@ gdt_flush:
     mov %ax, %fs
     mov %ax, %gs
     mov %ax, %ss
-    jmp $0x08, $.flush
+
+    pushq $0x08
+    leaq .flush(%rip), %rax
+    pushq %rax
+    lretq
 .flush:
     ret

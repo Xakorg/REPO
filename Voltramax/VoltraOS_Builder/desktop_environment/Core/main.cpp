@@ -9,6 +9,7 @@
 #include "Terminal/TerminalPTY.h"
 #include "Settings/SettingsEngine.h"
 #include "Installer/InstallerEngine.h"
+#include "Store/StoreEngine.h"
 #include "Drive/DriveEngine.h"
 #include "Windows/WTLManager.h"
 #include "../OOBE_Native/OOBEManager.h"
@@ -56,6 +57,9 @@ int main(int argc, char *argv[])
     
     InstallerEngine installerEngine;
     engine.rootContext()->setContextProperty("InstallerEngine", &installerEngine);
+
+    StoreEngine storeEngine;
+    engine.rootContext()->setContextProperty("StoreEngine", &storeEngine);
     
     DriveEngine driveEngine;
     engine.rootContext()->setContextProperty("DriveEngine", &driveEngine);

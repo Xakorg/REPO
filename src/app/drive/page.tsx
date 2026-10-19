@@ -5,7 +5,7 @@ import {
   HardDrive, Search, Trash2, Plus, Loader2, CheckCircle2, Upload, 
   FolderOpen, File, Clock, Star, Users, ShieldCheck, Lock, 
   ChevronDown, Eye, X, Download, Cloud, Folder, FolderLock, 
-  KeyRound, Settings, Share2, History, Users2, DownloadCloud, 
+  KeyRound, Settings, History, Users2, DownloadCloud, 
   PieChart, Copy, Image as ImageIcon, Trash, Tag, StarOff, 
   Activity, Mail, CalendarClock, LockKeyhole, Scissors, 
   SlidersHorizontal, Sparkles, Keyboard, Code, Link as LinkIcon, Grid, List, 
@@ -120,7 +120,6 @@ export default function XakDrivePage() {
   // Rename & Share State
   const [renameFile, setRenameFile] = useState<any>(null);
   const [newFileName, setNewFileName] = useState("");
-  const [shareFile, setShareFile] = useState<any>(null);
 
   const currentFolderId = currentPath[currentPath.length - 1].id;
 
@@ -128,6 +127,12 @@ export default function XakDrivePage() {
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
+
+  // Always-current mirror of `selectedFiles`. Batch helpers are referenced from
+  // the global keydown listener (registered once), so they can't rely on the
+  // `selectedFiles` captured in their own closure.
+  const selectionRef = useRef<Set<string>>(selectedFiles);
+  selectionRef.current = selectedFiles;
 
   // Vault
   const [vaultUnlocked, setVaultUnlocked] = useState(false);
@@ -168,6 +173,76 @@ export default function XakDrivePage() {
     };
     window.addEventListener("click", handleGlobalClick);
     return () => window.removeEventListener("click", handleGlobalClick);
+  }, []);
+
+  // --- Global keyboard shortcuts ---
+  // The listener is registered once and reads live state through `kbState`,
+  // which is synced further below (after `driveFiles` exists). Without this
+  // ref the effect would re-bind on every render, since driveFiles is a fresh
+  // array each pass.
+  const kbState = useRef({ files: [] as any[], mode: "cloud" as DriveMode });
+
+  useEffect(() => {
+    const isTyping = (el: EventTarget | null) => {
+      const t = el as HTMLElement | null;
+      return !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (isTyping(e.target)) return;
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      const { files, mode } = kbState.current;
+
+      if (e.key === "?" || (e.shiftKey && e.key === "/")) {
+        e.preventDefault();
+        setShortcutsOpen((s) => !s);
+        return;
+      }
+      if (e.key === "Escape") {
+        setContextMenu(null);
+        setEmptyContextMenu(null);
+        return;
+      }
+      if (e.key === "g") { setViewMode("grid"); return; }
+      if (e.key === "l") { setViewMode("list"); return; }
+      if (e.key === "3") { setViewMode("3d"); return; }
+
+      if (mod && key === "a") {
+        e.preventDefault();
+        setSelectedFiles(new Set(files.map((f) => f.id)));
+        return;
+      }
+      if (mod && key === "n") {
+        e.preventDefault();
+        setShowNewFolderDialog(true);
+        return;
+      }
+      if (mod && key === "u") {
+        e.preventDefault();
+        (e.shiftKey ? folderInputRef : fileInputRef).current?.click();
+        return;
+      }
+      if (mod && key === "k" && e.shiftKey) {
+        e.preventDefault();
+        setOrganizerOpen(true);
+        return;
+      }
+      if (mod && key === "r") {
+        e.preventDefault();
+        setBulkRenameOpen(true);
+        return;
+      }
+      if (e.key === "Delete" && selectionRef.current.size > 0) {
+        e.preventDefault();
+        if (mode === "trash") handleBatchPermanentDelete();
+        else handleBatchTrash();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const filesQuery = useMemoFirebase(() => {
@@ -230,6 +305,9 @@ export default function XakDrivePage() {
     }
     return 0;
   });
+
+  // Keep the keyboard-shortcut listener pointed at the current view.
+  kbState.current = { files: driveFiles, mode: driveMode };
 
   // Upload Logic
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -502,7 +580,12 @@ export default function XakDrivePage() {
 
   const executeBatch = async (action: (f: any) => Promise<void>) => {
     if (!firestore || !user) return;
-    const filesToProcess = driveFilesRaw?.filter(f => selectedFiles.has(f.id)) || [];
+    const ids = selectionRef.current;
+    const filesToProcess = driveFilesRaw?.filter(f => ids.has(f.id)) || [];
+    if (filesToProcess.length === 0) {
+      toast({ title: "Nothing selected" });
+      return;
+    }
     await Promise.all(filesToProcess.map(action));
     setSelectedFiles(new Set());
   };
@@ -618,13 +701,23 @@ export default function XakDrivePage() {
               <span className="text-xs font-medium text-zinc-400 truncate pr-2">
                 {isBatchMode ? `${selectedFiles.size} items selected` : contextMenu.file.name}
               </span>
-              {!isBatchMode && contextMenu.file.isStarred && <Star className="w-3 h-3 text-yellow-500 fill-yellow-500 shrink-0" />}
+              <div className="flex items-center gap-1.5 shrink-0">
+                {!isBatchMode && contextMenu.file.shareId && (
+                  <span className="text-[10px] font-bold uppercase tracking-wide text-green-400 bg-green-500/15 px-1.5 py-0.5 rounded">Shared</span>
+                )}
+                {!isBatchMode && contextMenu.file.isStarred && <Star className="w-3 h-3 text-yellow-500 fill-yellow-500" />}
+              </div>
             </div>
             
+            {isBatchMode && (
+              <button onClick={() => setBulkRenameOpen(true)} className="w-full text-left px-3 py-2 text-sm text-zinc-200 hover:bg-blue-600 hover:text-white flex items-center">
+                <PenLine className="w-4 h-4 mr-2" /> Bulk Rename ({selectedFiles.size})
+              </button>
+            )}
+
             {!isBatchMode && (
-              <button onClick={() => handlePreview(contextMenu.file)} className="w-full text-left px-3 py-2 text-sm text-zinc-200 hover:bg-blue-600 hover:text-white flex items-center">
-                {contextMenu.file.isFolder ? <FolderOpen className="w-4 h-4 mr-2" /> : <Eye className="w-4 h-4 mr-2" />}
-                {contextMenu.file.isFolder ? "Open Folder" : "Preview"}
+              <button onClick={() => { setVersionHistoryFile(contextMenu.file); setVersionHistoryOpen(true); }} className="w-full text-left px-3 py-2 text-sm text-zinc-200 hover:bg-blue-600 hover:text-white flex items-center">
+                <History className="w-4 h-4 mr-2" /> Version History
               </button>
             )}
 
@@ -646,12 +739,28 @@ export default function XakDrivePage() {
                 
                 {!isBatchMode && (
                   <>
+                    <button onClick={() => handlePreview(contextMenu.file)} className="w-full text-left px-3 py-2 text-sm text-zinc-200 hover:bg-blue-600 hover:text-white flex items-center">
+                      {contextMenu.file.isFolder ? <FolderOpen className="w-4 h-4 mr-2" /> : <Eye className="w-4 h-4 mr-2" />}
+                      {contextMenu.file.isFolder ? "Open Folder" : "Preview"}
+                    </button>
                     <button onClick={() => { setRenameFile(contextMenu.file); setNewFileName(contextMenu.file.name); }} className="w-full text-left px-3 py-2 text-sm text-zinc-200 hover:bg-blue-600 hover:text-white flex items-center">
                       <PenLine className="w-4 h-4 mr-2" /> Rename
                     </button>
                     {!contextMenu.file.isFolder && (
                       <button onClick={() => setSecureShareFile(contextMenu.file)} className="w-full text-left px-3 py-2 text-sm text-zinc-200 hover:bg-blue-600 hover:text-white flex items-center">
                         <ShieldCheck className="w-4 h-4 mr-2" /> Secure Share
+                      </button>
+                    )}
+                    {!contextMenu.file.isFolder && contextMenu.file.shareId && (
+                      <button
+                        onClick={() => {
+                          const url = `${window.location.origin}/share/${contextMenu.file.shareId}`;
+                          navigator.clipboard.writeText(url);
+                          toast({ title: "Share link copied to clipboard" });
+                        }}
+                        className="w-full text-left px-3 py-2 text-sm text-zinc-200 hover:bg-blue-600 hover:text-white flex items-center"
+                      >
+                        <LinkIcon className="w-4 h-4 mr-2" /> Copy Share Link
                       </button>
                     )}
                     {!contextMenu.file.isFolder && (
@@ -727,29 +836,6 @@ export default function XakDrivePage() {
           </motion.div>
         )}
       </AnimatePresence>
-
-      {/* SHARE DIALOG */}
-      <Dialog open={!!secureShareFile} onOpenChange={(open) => !open && setSecureShareFile(null)}>
-        <DialogContent className="bg-zinc-950 border-white/10 text-white max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Share {shareFile?.name}</DialogTitle>
-          </DialogHeader>
-          <div className="py-6 flex flex-col items-center">
-            {shareFile && (
-              <div className="bg-white p-4 rounded-xl shadow-xl mb-6">
-                <img src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(shareFile.url)}`} alt="QR Code" className="w-48 h-48" />
-              </div>
-            )}
-            <p className="text-sm text-zinc-400 text-center mb-4">Anyone with this link or QR code can download this file directly.</p>
-            <div className="flex w-full gap-2">
-              <Input value={shareFile?.url || ""} readOnly className="bg-black border-white/10 text-xs" />
-              <Button onClick={() => { navigator.clipboard.writeText(shareFile?.url || ""); toast({ title: "Link copied!" }); }} className="bg-blue-600 hover:bg-blue-500">
-                <Copy className="w-4 h-4" />
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
 
       {/* RENAME DIALOG */}
       <Dialog open={!!renameFile} onOpenChange={(open) => !open && setRenameFile(null)}>
@@ -1099,7 +1185,20 @@ export default function XakDrivePage() {
                         )}
                       </div>
                       <span className="text-xs font-medium text-center w-full truncate px-1 text-zinc-300 group-hover:text-white">{file.name}</span>
-                      <span className="text-[10px] text-zinc-500 mt-1">{file.isFolder ? "Folder" : (file.size || "Unknown")}</span>
+                      {file.aiCategory ? (
+                        <span
+                          className="text-[9px] font-semibold uppercase tracking-wide px-1.5 py-px rounded mt-1 max-w-full truncate"
+                          style={{
+                            backgroundColor: `${file.aiCategoryColor || "#71717a"}20`,
+                            color: file.aiCategoryColor || "#71717a",
+                          }}
+                          title={file.aiTags?.length ? `Tags: ${file.aiTags.join(", ")}` : undefined}
+                        >
+                          {file.aiCategory}
+                        </span>
+                      ) : (
+                        <span className="text-[10px] text-zinc-500 mt-1">{file.isFolder ? "Folder" : (file.size || "Unknown")}</span>
+                      )}
                     </motion.div>
                   ))}
                 </div>
@@ -1109,6 +1208,7 @@ export default function XakDrivePage() {
                   <div className="flex items-center px-4 py-2 text-xs font-bold uppercase tracking-wider text-zinc-500 border-b border-white/5 mb-2">
                     <div className="w-10"></div>
                     <div className="flex-1">Name</div>
+                    <div className="w-32">Category</div>
                     <div className="w-32">Date Modified</div>
                     <div className="w-24 text-right">Size</div>
                   </div>
@@ -1128,6 +1228,22 @@ export default function XakDrivePage() {
                         {file.isStarred && <Star className="w-3 h-3 text-yellow-500 fill-yellow-500 absolute -bottom-1 -right-1" />}
                       </div>
                       <div className="flex-1 font-medium text-sm text-zinc-300 group-hover:text-white truncate pr-4 ml-4">{file.name}</div>
+                      <div className="w-32">
+                        {file.aiCategory ? (
+                          <span
+                            className="text-[10px] font-semibold uppercase tracking-wide px-1.5 py-px rounded"
+                            style={{
+                              backgroundColor: `${file.aiCategoryColor || "#71717a"}20`,
+                              color: file.aiCategoryColor || "#71717a",
+                            }}
+                            title={file.aiTags?.length ? `Tags: ${file.aiTags.join(", ")}` : undefined}
+                          >
+                            {file.aiCategory}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-zinc-600">—</span>
+                        )}
+                      </div>
                       <div className="w-32 text-xs text-zinc-500">
                         {file.timestamp?.toDate ? file.timestamp.toDate().toLocaleDateString() : "Just now"}
                       </div>
@@ -1204,10 +1320,7 @@ export default function XakDrivePage() {
         file={versionHistoryFile}
         open={versionHistoryOpen}
         onOpenChange={setVersionHistoryOpen}
-        onRestore={(url, name) => {
-          setPreviewFile(prev => ({ ...prev, url, name }));
-          setVersionHistoryOpen(false);
-        }}
+        onRestore={() => setVersionHistoryOpen(false)}
       />
 
       {/* BULK RENAME */}
@@ -1215,7 +1328,7 @@ export default function XakDrivePage() {
         selectedFiles={selectedFiles.size > 0 ? driveFilesRaw?.filter(f => selectedFiles.has(f.id)) || [] : []}
         open={bulkRenameOpen}
         onOpenChange={setBulkRenameOpen}
-        onRenameComplete={() => {}}
+        onRenameComplete={() => setSelectedFiles(new Set())}
       />
 
       {/* KEYBOARD SHORTCUTS */}

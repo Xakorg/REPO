@@ -1,88 +1,495 @@
+// =============================================================================
+// VoltraOS Boot Splash - the 2.8 second cinematic power-on sequence
+// =============================================================================
+// Contract (from the VoltraOS spec):
+//   0 - 200 ms   pure black flash, nothing drawn at all
+//   200 ms       the real Xakteir X logo snaps in (glitch rainbow, glowing)
+//   ~650 ms      "VoltraOS" fades in under the logo, letter-spacing closing
+//   200 - 2800   lightning radiates outward from the logo, glow pulses
+//   2800 ms      hand-off: first boot -> OOBE, otherwise -> lock screen
+//
+// Everything is drawn locally: the logo is rasterised into a Canvas so the
+// chromatic-split glitch, the rainbow tint pass and the slice tearing can be
+// applied per frame. Lightning is a second full-screen Canvas so the bolts and
+// the sky flash are not clipped by the logo's bounding box.
+//
+// The source artwork is Core/assets/x-logo.png (copied from src/app/favicon.ico).
+// =============================================================================
 import QtQuick 2.15
 import QtQuick.Window 2.15
+import QtGraphicalEffects 1.15
 
 Window {
     id: bootSplash
+
     width: 1920
     height: 1080
     visible: true
     title: "VoltraOS Booting..."
-    // Fullscreen borderless window to take raw control of the DRM framebuffer during boot
     flags: Qt.FramelessWindowHint | Qt.Window
-    color: "#050505"
+    visibility: Window.FullScreen
+    color: "#000000"
 
-    property int bootProgress: 0
+    // -------------------------------------------------------------------------
+    // Timeline
+    // -------------------------------------------------------------------------
+    readonly property int flashMs: 200        // the black power-on flash
+    readonly property int totalMs: 2800        // hand-off happens here
+    readonly property int tickMs: 16           // ~60 fps driver
 
-    // Center Logo
-    Column {
-        anchors.centerIn: parent
-        spacing: 30
+    property int t: 0                          // ms since the window appeared
+    property bool handOffDone: false
+    property real flashLevel: 0                // 0..1 lightning sky illumination
 
-        Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: "VOLTRA"
-            color: "white"
-            font.pixelSize: 80
-            font.bold: true
-            font.letterSpacing: 20
-            font.family: "Syne"
-        }
+    // Derived animation curves, all pure functions of t so the paint callbacks
+    // and the declarative items agree frame for frame.
+    readonly property int anim: Math.max(0, t - flashMs)
+    readonly property real logoOpacity: clamp01(anim / 300)
+    readonly property real logoScale: 1 + 0.24 * (1 - easeOutExpo(clamp01(anim / 560)))
+    readonly property real glitch: anim < 1500 ? Math.max(0, 1 - anim / 1500) : 0
+    readonly property real brandReveal: easeOutCubic(clamp01((anim - 620) / 780))
+    readonly property real brandSpacing: 48 - 40 * easeOutExpo(clamp01((anim - 620) / 900))
+    readonly property real glowPulse: 0.55 + 0.12 * Math.sin(anim / 210) + flashLevel * 2.4
 
-        // 3-Second Loading Bar
-        Rectangle {
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: 400
-            height: 4
-            color: "#222"
-            radius: 2
+    // -------------------------------------------------------------------------
+    // Easing helpers (QML's JS engine has no Math.clamp)
+    // -------------------------------------------------------------------------
+    function clamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v) }
+    function easeOutExpo(v) { return v >= 1 ? 1 : 1 - Math.pow(2, -10 * v) }
+    function easeOutCubic(v) { return 1 - Math.pow(1 - v, 3) }
 
-            Rectangle {
-                id: progressBar
-                height: 4
-                width: (bootProgress / 100) * 400
-                color: "#FFBD2E" // Industrial Boot Yellow
-                radius: 2
-            }
-        }
-
-        Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: {
-                if (bootProgress < 30) return "Loading Kernel Modules...";
-                if (bootProgress < 70) return "Mounting VFS...";
-                if (bootProgress < 90) return "Starting Display Server...";
-                return "Handing over to User Space...";
-            }
-            color: "#666"
-            font.pixelSize: 14
-            font.family: "Courier New"
-        }
-    }
-
-    // The 3-second boot timer (3000ms)
+    // -------------------------------------------------------------------------
+    // Driver: one tick every 16 ms until the hand-off point
+    // -------------------------------------------------------------------------
     Timer {
         id: bootTimer
-        interval: 30 // Update every 30ms (100 steps = 3000ms total)
+        interval: bootSplash.tickMs
         repeat: true
         running: true
         onTriggered: {
-            bootProgress += 1;
-            if (bootProgress >= 100) {
-                bootTimer.stop();
-                loadDesktop();
-            }
+            bootSplash.t += bootSplash.tickMs;
+            if (bootSplash.t >= bootSplash.totalMs)
+                bootSplash.handOff();
         }
     }
 
-    function loadDesktop() {
-        // Route to OOBE first since this is the first boot
-        var component = Qt.createComponent("qrc:/OOBE/Main.qml");
-        if (component.status === Component.Ready) {
-            var desktopWindow = component.createObject(null);
-            desktopWindow.showFullScreen(); // Launch OOBE
-            bootSplash.destroy(); // Destroy the boot screen to free memory
+    // -------------------------------------------------------------------------
+    // Background: lightning illumination over pure black
+    // -------------------------------------------------------------------------
+    Rectangle {
+        anchors.fill: parent
+        color: "#000000"
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        color: "#7FA8FF"
+        opacity: bootSplash.flashLevel * 0.16
+        visible: opacity > 0.001
+    }
+
+    // -------------------------------------------------------------------------
+    // The glow behind the logo. RadialGradient so the falloff is spherical
+    // rather than the linear sweep a Rectangle gradient can only offer.
+    // -------------------------------------------------------------------------
+    RadialGradient {
+        id: logoGlow
+        anchors.centerIn: parent
+        width: 900 + bootSplash.glitch * 180
+        height: width
+        horizontalRadius: width / 2
+        verticalRadius: height / 2
+        opacity: bootSplash.logoOpacity * 0.9 * bootSplash.glowPulse
+        visible: opacity > 0.004
+
+        GradientStop { position: 0.00; color: "#66FFFFFF" }
+        GradientStop { position: 0.28; color: "#2A7FD4FF" }
+        GradientStop { position: 0.62; color: "#123C8FFF" }
+        GradientStop { position: 1.00; color: "#00000000" }
+    }
+
+    // -------------------------------------------------------------------------
+    // Lightning + light rays, full screen so the bolts leave the logo box
+    // -------------------------------------------------------------------------
+    Canvas {
+        id: fxCanvas
+        anchors.fill: parent
+
+        // Schedule of bolt strikes, measured from the end of the black flash.
+        property var schedule: [140, 470, 860, 1240, 1660, 2100, 2470]
+        property int firedCount: 0
+        property var bolts: []
+
+        onPaint: {
+            var ctx = getContext("2d");
+            ctx.clearRect(0, 0, width, height);
+            if (bootSplash.t < bootSplash.flashMs)
+                return;
+
+            var now = bootSplash.anim;
+            var cx = width / 2;
+            var cy = height / 2 - 40;
+
+            // Fire every strike whose time has come, then drop expired ones.
+            while (firedCount < schedule.length && now >= schedule[firedCount]) {
+                var born = makeBolt(cx, cy, now, firedCount);
+                bolts.push(born);
+                firedCount++;
+            }
+            var alive = [];
+            for (var i = 0; i < bolts.length; i++) {
+                if (now - bolts[i].born < 420)
+                    alive.push(bolts[i]);
+            }
+            bolts = alive;
+
+            drawRays(ctx, cx, cy, now);
+            drawBolts(ctx, now);
+
+            var level = 0;
+            for (var k = 0; k < bolts.length; k++) {
+                var age = now - bolts[k].born;
+                if (age >= 0 && age < 300)
+                    level = Math.max(level, 1 - age / 300);
+            }
+            bootSplash.flashLevel = level;
+        }
+
+        // Radiating spokes: short-lived light streaks flung out of the logo.
+        function drawRays(ctx, cx, cy, now) {
+            var burst = bootSplash.logoOpacity * (0.30 + bootSplash.glitch * 0.55);
+            if (burst <= 0.01)
+                return;
+
+            ctx.save();
+            ctx.globalCompositeOperation = "lighter";
+            for (var a = 0; a < 24; a++) {
+                var ang = (a / 24) * Math.PI * 2 + now / 1400;
+                var wob = 0.65 + 0.35 * Math.sin(now / 90 + a * 1.7);
+                var len = 260 + 320 * wob;
+                var g = ctx.createLinearGradient(cx, cy, cx + Math.cos(ang) * len, cy + Math.sin(ang) * len);
+                var hue = (a * 15 + now / 12) % 360;
+                g.addColorStop(0, "hsla(" + hue + ",100%,70%," + (0.5 * burst).toFixed(3) + ")");
+                g.addColorStop(1, "hsla(" + hue + ",100%,60%,0)");
+                ctx.strokeStyle = g;
+                ctx.lineWidth = 1.5 + wob;
+                ctx.beginPath();
+                ctx.moveTo(cx, cy);
+                ctx.lineTo(cx + Math.cos(ang) * len, cy + Math.sin(ang) * len);
+                ctx.stroke();
+            }
+            ctx.restore();
+        }
+
+        // One strike: a jittered main polyline plus two forked branches.
+        function makeBolt(cx, cy, now, index) {
+            var base = (index * 2.399963) + Math.random() * 0.6;
+            var pts = trace(cx, cy, base, 640 + Math.random() * 320, 11, 26);
+            var branches = [];
+            var mid = pts[Math.floor(pts.length * 0.55)];
+            branches.push(trace(mid.x, mid.y, base + 0.75, 260, 6, 16));
+            var mid2 = pts[Math.floor(pts.length * 0.72)];
+            branches.push(trace(mid2.x, mid2.y, base - 0.85, 210, 5, 14));
+            return {
+                born: now,
+                pts: pts,
+                branches: branches,
+                hue: (index * 47 + 190) % 360
+            };
+        }
+
+        // Random-walk polyline with perpendicular jitter at every segment.
+        function trace(x0, y0, ang, len, steps, jitter) {
+            var pts = [{ x: x0, y: y0 }];
+            var step = len / steps;
+            var x = x0, y = y0;
+            for (var s = 0; s < steps; s++) {
+                var a = ang + (Math.random() - 0.5) * 0.55;
+                x += Math.cos(a) * step;
+                y += Math.sin(a) * step;
+                pts.push({
+                    x: x + (Math.random() - 0.5) * jitter,
+                    y: y + (Math.random() - 0.5) * jitter
+                });
+            }
+            return pts;
+        }
+
+        function strokePath(ctx, pts, color, width, alpha) {
+            ctx.beginPath();
+            ctx.moveTo(pts[0].x, pts[0].y);
+            for (var i = 1; i < pts.length; i++)
+                ctx.lineTo(pts[i].x, pts[i].y);
+            ctx.strokeStyle = color;
+            ctx.lineWidth = width;
+            ctx.globalAlpha = alpha;
+            ctx.stroke();
+        }
+
+        function drawBolts(ctx, now) {
+            if (bolts.length === 0)
+                return;
+            ctx.save();
+            ctx.globalCompositeOperation = "lighter";
+            ctx.lineCap = "round";
+            ctx.lineJoin = "round";
+
+            for (var b = 0; b < bolts.length; b++) {
+                var bolt = bolts[b];
+                var age = now - bolt.born;
+                if (age < 0 || age > 420)
+                    continue;
+                var fade = Math.pow(1 - age / 420, 1.6);
+                var halo = "hsla(" + bolt.hue + ",100%,62%,1)";
+                var paths = [bolt.pts];
+                for (var j = 0; j < bolt.branches.length; j++)
+                    paths.push(bolt.branches[j]);
+
+                for (var p = 0; p < paths.length; p++) {
+                    strokePath(ctx, paths[p], halo, 16, 0.14 * fade);
+                    strokePath(ctx, paths[p], halo, 7, 0.40 * fade);
+                    strokePath(ctx, paths[p], "#FFFFFF", 2.4, 0.95 * fade);
+                }
+
+                // Expanding shockwave ring around the strike origin.
+                ctx.globalAlpha = 0.35 * fade;
+                ctx.strokeStyle = halo;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(bolt.pts[0].x, bolt.pts[0].y, 60 + age * 2.6, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.globalAlpha = 1;
+            }
+            ctx.restore();
+        }
+
+        // Repaint on every driver tick.
+        property int frame: bootSplash.t
+        onFrameChanged: requestPaint()
+
+        Component.onCompleted: requestPaint()
+    }
+
+    // -------------------------------------------------------------------------
+    // The logo itself: glitch, chromatic split, rainbow tint and slice tearing
+    // -------------------------------------------------------------------------
+    Canvas {
+        id: logoCanvas
+        width: 520
+        height: 520
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenterOffset: -46
+
+        opacity: bootSplash.logoOpacity
+        scale: bootSplash.logoScale
+        antialiasing: true
+
+        property string source: "qrc:/assets/x-logo.png"
+
+        Component.onCompleted: loadImage(source)
+        onImageLoaded: requestPaint()
+
+        property int frame: bootSplash.t
+        onFrameChanged: requestPaint()
+
+        onPaint: {
+            var ctx = getContext("2d");
+            ctx.clearRect(0, 0, width, height);
+            if (bootSplash.t < bootSplash.flashMs)
+                return;
+
+            var ready = isImageReady(source);
+            var pad = 26;
+            var box = width - pad * 2;
+            var x = pad, y = pad;
+            var g = bootSplash.glitch;
+
+            if (ready) {
+                var img = image(source);
+
+                // Chromatic split: two ghost copies pushed apart horizontally.
+                if (g > 0.01) {
+                    ctx.save();
+                    ctx.globalCompositeOperation = "lighter";
+                    var kick = (Math.random() - 0.5) * 34 * g;
+                    ctx.globalAlpha = 0.45 * g;
+                    ctx.drawImage(img, x - Math.abs(kick) - 6 * g, y, box, box);
+                    ctx.drawImage(img, x + Math.abs(kick) + 6 * g, y, box, box);
+                    ctx.globalAlpha = 1;
+                    ctx.restore();
+                }
+
+                // Base pass, unpainted so the real artwork colours show through.
+                ctx.drawImage(img, x, y, box, box);
+
+                // Rainbow wash applied only where the logo already is.
+                if (g > 0.01) {
+                    ctx.save();
+                    ctx.globalCompositeOperation = "source-atop";
+                    ctx.globalAlpha = 0.42 * g;
+                    var wash = ctx.createLinearGradient(x, y, x + box, y + box);
+                    wash.addColorStop(0.00, "#FF0040");
+                    wash.addColorStop(0.25, "#FFB300");
+                    wash.addColorStop(0.50, "#38FF88");
+                    wash.addColorStop(0.75, "#29A2FF");
+                    wash.addColorStop(1.00, "#C46BFF");
+                    ctx.fillStyle = wash;
+                    ctx.fillRect(x - 40, y - 40, box + 80, box + 80);
+                    ctx.restore();
+                }
+
+                // Slice tearing: horizontal bands dragged sideways.
+                if (g > 0.02) {
+                    var slices = 4 + Math.floor(g * 5);
+                    for (var s = 0; s < slices; s++) {
+                        var bandY = y + Math.random() * box;
+                        var bandH = 8 + Math.random() * 34 * g;
+                        if (bandY + bandH > y + box)
+                            bandH = (y + box) - bandY;
+                        if (bandH <= 1)
+                            continue;
+                        var shift = (Math.random() - 0.5) * 60 * g;
+                        ctx.save();
+                        ctx.beginPath();
+                        ctx.rect(x, bandY, box, bandH);
+                        ctx.clip();
+                        ctx.clearRect(x - 80, bandY, box + 160, bandH);
+                        ctx.drawImage(img, x + shift, y, box, box);
+                        ctx.restore();
+                    }
+
+                    // Occasional scan bar sweeping the artwork.
+                    var barY = y + ((bootSplash.anim / 3) % box);
+                    ctx.save();
+                    ctx.globalCompositeOperation = "source-atop";
+                    ctx.globalAlpha = 0.5 * g;
+                    var bar = ctx.createLinearGradient(x, barY, x + box, barY);
+                    bar.addColorStop(0, "rgba(255,255,255,0)");
+                    bar.addColorStop(0.5, "rgba(255,255,255,1)");
+                    bar.addColorStop(1, "rgba(255,255,255,0)");
+                    ctx.fillStyle = bar;
+                    ctx.fillRect(x, barY - 5, box, 10);
+                    ctx.restore();
+                }
+            } else {
+                drawFallbackX(ctx, x, y, box);
+            }
+        }
+
+        // Vector stand-in used only if the PNG ever fails to resolve, so the
+        // splash still renders a rainbow X instead of an empty screen.
+        function drawFallbackX(ctx, x, y, size) {
+            ctx.save();
+            ctx.lineWidth = size * 0.19;
+            ctx.lineCap = "round";
+            var grad = ctx.createLinearGradient(x, y, x + size, y + size);
+            grad.addColorStop(0.00, "#FF0040");
+            grad.addColorStop(0.33, "#FFD000");
+            grad.addColorStop(0.66, "#22C1FF");
+            grad.addColorStop(1.00, "#B14BFF");
+            ctx.strokeStyle = grad;
+            ctx.beginPath();
+            ctx.moveTo(x + size * 0.16, y + size * 0.16);
+            ctx.lineTo(x + size * 0.84, y + size * 0.84);
+            ctx.moveTo(x + size * 0.84, y + size * 0.16);
+            ctx.lineTo(x + size * 0.16, y + size * 0.84);
+            ctx.stroke();
+            ctx.restore();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Brand wordmark: fades in below the logo while the tracking closes up
+    // -------------------------------------------------------------------------
+    Column {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 300
+        spacing: 22
+
+        Text {
+            id: brandText
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: "VoltraOS"
+            color: "#FFFFFF"
+            font.family: "Syne"
+            font.pixelSize: 58
+            font.letterSpacing: bootSplash.brandSpacing
+            font.bold: true
+            opacity: bootSplash.brandReveal
+            horizontalAlignment: Text.AlignHCenter
+            layer.enabled: opacity > 0.01
+            layer.effect: DropShadow {
+                color: "#66FFD24A"
+                radius: 24
+                samples: 32
+                spread: 0.2
+                horizontalOffset: 0
+                verticalOffset: 0
+            }
+        }
+
+        Text {
+            id: brandSub
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: "from Xakteir"
+            color: "#8A8FA8"
+            font.family: "DM Sans"
+            font.pixelSize: 17
+            font.letterSpacing: 7 * bootSplash.brandReveal
+            opacity: bootSplash.brandReveal * 0.85
+            horizontalAlignment: Text.AlignHCenter
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Hand-off: first boot opens OOBE, every later boot opens the lock screen
+    // -------------------------------------------------------------------------
+    function loadStage(url) {
+        var comp = Qt.createComponent(url);
+        if (comp.status === Component.Error) {
+            console.error("[BootSplash] stage failed to compile ->", url, comp.errorString());
+            return null;
+        }
+        var obj = comp.createObject(null);
+        if (!obj) {
+            console.error("[BootSplash] stage could not be instantiated ->", url);
+            return null;
+        }
+        if (typeof obj.showFullScreen === "function")
+            obj.showFullScreen();
+        else if (typeof obj.show === "function")
+            obj.show();
+        return obj;
+    }
+
+    function handOff() {
+        if (handOffDone)
+            return;
+        handOffDone = true;
+        bootTimer.stop();
+
+        var first = true;
+        try {
+            first = OOBE.firstBoot;
+        } catch (err) {
+            first = true;
+        }
+        console.log("[BootSplash] 2800 ms elapsed, handing off to", first ? "OOBE" : "lock screen");
+
+        var stage = loadStage(first ? "qrc:/OOBE/Main.qml" : "qrc:/LockScreen.qml");
+        if (!stage && first)
+            stage = loadStage("qrc:/LockScreen.qml");
+        if (!stage)
+            stage = loadStage("qrc:/Desktop.qml");
+
+        if (stage) {
+            Qt.callLater(function() { bootSplash.destroy(); });
         } else {
-            console.error("Kernel Panic: Failed to load OOBE Environment ->", component.errorString());
+            console.error("[BootSplash] Kernel Panic: no boot stage could be loaded");
+            bootTimer.restart();
+            handOffDone = false;
         }
     }
 }

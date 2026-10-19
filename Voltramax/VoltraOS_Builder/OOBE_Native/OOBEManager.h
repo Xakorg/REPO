@@ -28,6 +28,7 @@ class OOBEManager : public QObject
     Q_PROPERTY(bool enableXakAI READ enableXakAI NOTIFY xakAIChanged)
     Q_PROPERTY(bool enableTelemetry READ enableTelemetry NOTIFY telemetryChanged)
     Q_PROPERTY(int oobeProgress READ oobeProgress NOTIFY oobeProgressChanged)
+    Q_PROPERTY(bool firstBoot READ firstBoot NOTIFY firstBootChanged)
 
 public:
     explicit OOBEManager(QObject *parent = nullptr);
@@ -49,6 +50,11 @@ public:
     bool enableTelemetry() const;
     int oobeProgress() const;
 
+    // True until the out-of-box experience has been completed once. The boot
+    // splash reads this to decide between OOBE and the lock screen, so it has
+    // to be a real persisted flag rather than a hardcoded value.
+    bool firstBoot() const;
+
     Q_INVOKABLE void connectToNetwork(const QString& ssid, const QString& password);
     Q_INVOKABLE void evaluatePassword(const QString& password);
     Q_INVOKABLE void createUserAccount(const QString& username, const QString& password, bool passwordOptional, int authMethod);
@@ -64,6 +70,8 @@ public:
     Q_INVOKABLE void setDisplayName(const QString& name);
     Q_INVOKABLE void skipBiometric();
     Q_INVOKABLE void checkFirebaseAuth();
+    // Persists "setup done" so the next boot goes straight to the lock screen.
+    Q_INVOKABLE void markSetupComplete();
 
 signals:
     void networkChanged();
@@ -89,6 +97,7 @@ signals:
     void xakteirAuthFailed();
     void fingerprintEnrolledComplete();
     void drawingVerified();
+    void firstBootChanged();
 
 private:
     void fetchFirebaseProfile(const QString& uid);
@@ -112,6 +121,7 @@ private:
     bool m_enableXakAI = true;
     bool m_enableTelemetry = false;
     int m_oobeProgress = 0;
+    bool m_firstBoot = true;
 
     QTimer* m_networkTimer;
     QTimer* m_biometricTimer;

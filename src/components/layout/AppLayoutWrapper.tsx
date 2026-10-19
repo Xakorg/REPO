@@ -17,13 +17,26 @@ export function AppLayoutWrapper({ children }: { children: React.ReactNode }) {
 
   // Standalone routes completely hide the global header/footer mechanics
   const isStandaloneRoute = pathname?.startsWith("/xakarena") || 
-                            pathname?.startsWith("/xakarena-creator");
+                            pathname?.startsWith("/xakarena-creator") ||
+                            pathname?.startsWith("/desktop");
+
+  // When an app is embedded inside the Xakteir desktop shell (iframe), the
+  // shell provides all chrome, so the global header/footer are hidden.
+  const [isEmbedded, setIsEmbedded] = useState(false);
+
+  useEffect(() => {
+    try {
+      setIsEmbedded(window.self !== window.top);
+    } catch {
+      setIsEmbedded(true);
+    }
+  }, []);
 
   const [showOverlay, setShowOverlay] = useState(false);
   const [altToggled, setAltToggled] = useState(false);
 
   // If it's a standalone route, render nothing but the children in a full screen container
-  if (isStandaloneRoute) {
+  if (isStandaloneRoute || isEmbedded) {
     return <main className="relative z-10 w-full h-screen overflow-hidden">{children}</main>;
   }
 

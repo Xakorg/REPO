@@ -183,21 +183,52 @@ XakteirAccount::~XakteirAccount()
     m_settings.sync();
 }
 
+// The real project. This is the same configuration the web app under `src/`
+// ships with, which is what makes a session minted on the web valid here and a
+// session minted here valid there. A key of this kind is not a secret - it
+// identifies the project, not the caller, and is likewise present in the
+// shipped web bundle - but substituting a different one silently would make
+// every sign-in succeed against the wrong project, so it is written out in
+// full and kept in one place.
 QString XakteirAccount::defaultApiKey()
 {
-    // Matches the project the web app is configured against, so a session minted
-    // on the web is valid here and vice versa. A key of this kind is not a
-    // secret - it identifies the project, not the caller - and is likewise
-    // present in the shipped web bundle.
-    static const QString kKey = QStringLiteral(
-        "AIzaSyD3x7Z4x4v0h2x2w9c8c1f2d2f2g2h2i2j");
+    static const QString kKey =
+        QStringLiteral("AIzaSyCcw5so1lwA8fn-UnWTo1TreCsAN8XumhY");
     return kKey;
 }
 
 QString XakteirAccount::defaultProjectId()
 {
-    static const QString kProject = QStringLiteral("xakteir-os");
+    static const QString kProject =
+        QStringLiteral("studio-8200495018-c2379");
     return kProject;
+}
+
+QString XakteirAccount::defaultAuthDomain()
+{
+    static const QString kDomain =
+        QStringLiteral("studio-8200495018-c2379.firebaseapp.com");
+    return kDomain;
+}
+
+QString XakteirAccount::defaultStorageBucket()
+{
+    static const QString kBucket =
+        QStringLiteral("studio-8200495018-c2379.firebasestorage.app");
+    return kBucket;
+}
+
+QString XakteirAccount::defaultMessagingSenderId()
+{
+    static const QString kSender = QStringLiteral("136009588949");
+    return kSender;
+}
+
+QString XakteirAccount::defaultAppId()
+{
+    static const QString kApp =
+        QStringLiteral("1:136009588949:web:6f4cf53601d8a7554a425c");
+    return kApp;
 }
 
 void XakteirAccount::configure(const QString &apiKey, const QString &projectId)

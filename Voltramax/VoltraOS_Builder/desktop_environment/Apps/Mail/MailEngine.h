@@ -44,6 +44,7 @@
 
 #include <QObject>
 #include <QPointer>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
@@ -61,6 +62,9 @@ class QAction;
 class QLocalServer;
 class QUrl;
 class QNetworkAccessManager;
+/* Passed by const reference in the decrypt helpers only, so the header does
+ * not need the full QtCore JSON include. */
+class QJsonArray;
 
 namespace xakteir {
 namespace mail {
@@ -371,6 +375,13 @@ signals:
     /** A credential resolved successfully. Not emitted with the secret. */
     void credentialResolved(const QString &credentialId);
     /**
+     * A decrypt pass finished for `threadId`. `bodies` is a list of maps with
+     * `id`, optional `bodyText`/`bodyHtml` (plaintext, memory only) and an
+     * optional `decryptError` for messages that could not be opened. The AES
+     * key never leaves C++; it is deliberately absent from this signal.
+     */
+    void threadDecrypted(const QString &threadId, const QVariantList &bodies);
+    /**
      * A send attempt finished. `result.ok` is true on delivery acceptance;
      * otherwise `result.error` carries the server's reason. Emitted for both
      * outcomes so the composer has exactly one place to land.
@@ -401,6 +412,17 @@ private:
     bool ensureLocalServer();
     Folder folderFromNameOr(const QString &name, Folder fallback) const;
 
+    /* The decrypt pass. Three helpers, called in order, so that the failure
+     * path (session expired, no key linked, bad key) is one function instead
+     * of three copies of the same cleanup. `QJsonArray` is only ever passed by
+     * reference, so a forward declaration keeps the header free of QtCore
+     * JSON includes. */
+    void fetchDecryptKey(const QString &threadId,
+                         const QJsonArray &envelopes, const QString &address);
+    void finishDecrypt(const QString &threadId, const QJsonArray &envelopes,
+                       const QString &keyBase64);
+    void abortDecrypt(const QString &threadId, const QString &message);
+
     /* Components. All children of this object. */
     MailCache *m_cache = nullptr;
     MailSyncWorker *m_sync = nullptr;
@@ -420,6 +442,12 @@ private:
     QString m_currentCategory = QStringLiteral("primary");
     QString m_selectedThreadId;
     QString m_selectedMessageId;
+    /**
+     * Threads with an in-flight decrypt pass. Guards against a user double-
+     * clicking "Decrypt" and firing two key fetches and two envelope reads for
+     * the same thread; cleared exactly once per pass, in the completion path.
+     */
+    QSet<QString> m_decryptPending;
     bool m_signedIn = false;
     bool m_started = false;
     bool m_trayEnabled = false;

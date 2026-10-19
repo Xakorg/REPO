@@ -2,16 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import {
-  Keyboard, Command, Search, FolderPlus, FileText,
-  ArrowLeftRight, Package, Clock, Star, Trash2,
-  RefreshCw, LockKeyhole, ChevronDown, Upload,
-  SlidersHorizontal, Grid, List, Activity,
-  Globe, Shield, Zap,
-} from "lucide-react";
+import { Keyboard, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 
@@ -21,56 +13,54 @@ interface Shortcut {
   category: string;
 }
 
+// Kept outside the component so the array identity is stable.
+const SHORTCUTS: Shortcut[] = [
+  // Navigation
+  { keys: "?", description: "Show keyboard shortcuts", category: "Navigation" },
+  { keys: "Esc", description: "Close dialogs / deselect", category: "Navigation" },
+
+  // File Operations
+  { keys: "Ctrl+N", description: "New folder", category: "File Operations" },
+  { keys: "Ctrl+U", description: "Upload file", category: "File Operations" },
+  { keys: "Ctrl+Shift+U", description: "Upload folder", category: "File Operations" },
+  { keys: "Delete", description: "Move selection to trash", category: "File Operations" },
+
+  // Selection
+  { keys: "Click", description: "Select one file", category: "Selection" },
+  { keys: "Ctrl+Click", description: "Multi-select toggle", category: "Selection" },
+  { keys: "Ctrl+A", description: "Select all files in view", category: "Selection" },
+
+  // View
+  { keys: "G", description: "Grid view", category: "View" },
+  { keys: "L", description: "List view", category: "View" },
+  { keys: "3", description: "3D Knowledge Web", category: "View" },
+
+  // Quick Actions
+  { keys: "Ctrl+R", description: "Bulk rename selection", category: "Quick Actions" },
+  { keys: "Ctrl+Shift+K", description: "Open AI organizer", category: "Quick Actions" },
+];
+
+const CATEGORIES = ["all", ...Array.from(new Set(SHORTCUTS.map((s) => s.category)))];
+
 export default function KeyboardShortcuts({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const [activeCategory, setActiveCategory] = useState("all");
 
-  const shortcuts: Shortcut[] = [
-    // Navigation
-    { keys: "?", description: "Show keyboard shortcuts", category: "Navigation" },
-    { keys: "Esc", description: "Close dialogs / deselect", category: "Navigation" },
-    { keys: "↑↓←→", description: "Navigate files", category: "Navigation" },
-    { keys: "Backspace", description: "Go up one folder", category: "Navigation" },
+  const filtered = activeCategory === "all"
+    ? SHORTCUTS
+    : SHORTCUTS.filter((s) => s.category === activeCategory);
 
-    // File Operations
-    { keys: "Ctrl+N", description: "New folder", category: "File Operations" },
-    { keys: "Ctrl+Shift+N", description: "New file", category: "File Operations" },
-    { keys: "Ctrl+U", description: "Upload file", category: "File Operations" },
-    { keys: "Ctrl+Shift+U", description: "Upload folder", category: "File Operations" },
-    { keys: "Delete", description: "Move to trash", category: "File Operations" },
-    { keys: "Ctrl+Shift+T", description: "Toggle vault", category: "File Operations" },
-
-    // Selection
-    { keys: "Click", description: "Select one file", category: "Selection" },
-    { keys: "Ctrl+Click", description: "Multi-select toggle", category: "Selection" },
-    { keys: "Ctrl+A", description: "Select all files", category: "Selection" },
-    { keys: "Ctrl+D", description: "Duplicate selected", category: "Selection" },
-
-    // View
-    { keys: "G", description: "Grid view", category: "View" },
-    { keys: "L", description: "List view", category: "View" },
-    { keys: "3", description: "3D Knowledge Web", category: "View" },
-    { keys: "S", description: "Toggle sort menu", category: "View" },
-    { keys: "/", description: "Focus search", category: "View" },
-
-    // Quick Actions
-    { keys: "Ctrl+Enter", description: "Preview selected file", category: "Quick Actions" },
-    { keys: "Ctrl+S", description: "Save version snapshot", category: "Quick Actions" },
-    { keys: "Ctrl+R", description: "Bulk rename", category: "Quick Actions" },
-    { keys: "Ctrl+Shift+K", description: "Open AI organizer", category: "Quick Actions" },
-  ];
-
-  const categories = ["all", ...Array.from(new Set(shortcuts.map(s => s.category)))];
-  const filtered = activeCategory === "all" ? shortcuts : shortcuts.filter(s => s.category === activeCategory);
-
+  // Only handle Escape here. Global shortcuts ("?", Ctrl+R, etc.) are owned by the
+  // Drive page so we don't double-toggle when both listeners fire.
   useEffect(() => {
     if (!open) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onOpenChange(false);
-      if (e.key === "?" && !open) onOpenChange(true);
-      if (e.ctrlKey && e.key === "r" && open) { e.preventDefault(); onOpenChange(false); }
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onOpenChange(false);
+      }
     };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
   }, [open, onOpenChange]);
 
   return (
@@ -108,7 +98,7 @@ export default function KeyboardShortcuts({ open, onOpenChange }: { open: boolea
 
             {/* Category Tabs */}
             <div className="px-6 py-3 border-b border-white/5 flex gap-2 overflow-x-auto shrink-0">
-              {categories.map(cat => (
+              {CATEGORIES.map(cat => (
                 <button
                   key={cat}
                   onClick={() => setActiveCategory(cat)}

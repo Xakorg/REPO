@@ -2,9 +2,23 @@
 #include <QRegularExpression>
 #include <QJsonArray>
 #include <QDateTime>
+#include <QSettings>
 #include "../desktop_environment/SyscallBridge.h"
 
+// Single persisted flag for "has this machine ever finished setup". The boot
+// splash reads it through OOBEManager::firstBoot to choose its exit stage, and
+// the lock screen resets it again through factoryReset().
+static const char *kSetupOrg = "Xakteir";
+static const char *kSetupApp = "VoltraOS";
+
 OOBEManager::OOBEManager(QObject *parent) : QObject(parent) {
+    {
+        QSettings s(QSettings::UserScope, kSetupOrg, kSetupApp);
+        m_firstBoot = !s.value("oobe/completed", false).toBool();
+        qDebug() << "[OOBE] boot stage:" << (m_firstBoot ? "first boot -> OOBE"
+                                                         : "returning boot -> lock screen");
+    }
+
     m_networkTimer = new QTimer(this);
     m_networkTimer->setSingleShot(true);
     connect(m_networkTimer, &QTimer::timeout, this, [this]() {
@@ -162,7 +176,29 @@ void OOBEManager::finalizeOOBE(bool enableXakAI, bool enableTelemetry) {
     m_enableTelemetry = enableTelemetry;
     emit xakAIChanged();
     emit telemetryChanged();
+
+    // Setup is done: from the next power-on the boot splash skips OOBE and
+    // hands off straight to the lock screen.
+    markSetupComplete();
+
     QTimer::singleShot(2000, this, &OOBEManager::oobeFinished);
+}
+
+bool OOBEManager::firstBoot() const {
+    return m_firstBoot;
+}
+
+void OOBEManager::markSetupComplete() {
+    QSettings s(QSettings::UserScope, kSetupOrg, kSetupApp);
+    s.setValue("oobe/completed", true);
+    s.setValue("oobe/completedAt", QDateTime::currentDateTime().toString(Qt::ISODate));
+    s.sync();
+    qDebug() << "[OOBE] setup completion persisted:" << s.status();
+
+    if (m_firstBoot) {
+        m_firstBoot = false;
+        emit firstBootChanged();
+    }
 }
 
 void OOBEManager::signInWithXakteir(const QString& email) {

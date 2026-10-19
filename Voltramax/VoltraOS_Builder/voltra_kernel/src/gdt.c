@@ -2,25 +2,11 @@
 #include "vga.h"
 #include "string.h"
 
-extern void gdt_flush(uint32_t);
-extern void tss_flush(void);
+static struct gdt_entry_struct gdt_entries[8];
+static struct gdt_ptr_struct   gdt_ptr;
+static struct tss_entry_struct tss_entry;
 
-static void gdt_set_gate(int32_t num, uint32_t base, uint32_t limit, uint8_t access, uint8_t gran);
-
-struct gdt_entry_struct gdt_entries[6];
-struct gdt_ptr_struct   gdt_ptr;
-struct tss_entry_struct tss_entry;
-
-static void write_tss(int32_t num, uint16_t ss0, uint32_t esp0) {
-    uint32_t base = (uint32_t) &tss_entry;
-    uint32_t limit = sizeof(tss_entry);
-    gdt_set_gate(num, base, limit, 0xE9, 0x00);
-    memset(&tss_entry, 0, sizeof(tss_entry));
-    tss_entry.ss0 = ss0;
-    tss_entry.esp0 = esp0;
-    tss_entry.cs = 0x08 | 0x3;
-    tss_entry.ss = tss_entry.ds = tss_entry.es = tss_entry.fs = tss_entry.gs = 0x10 | 0x3;
-}
+static uint8_t emergency_kernel_stack[16384] __attribute__((aligned(16)));
 
 static void gdt_set_gate(int32_t num, uint32_t base, uint32_t limit, uint8_t access, uint8_t gran) {
     gdt_entries[num].base_low    = (base & 0xFFFF);
@@ -32,24 +18,53 @@ static void gdt_set_gate(int32_t num, uint32_t base, uint32_t limit, uint8_t acc
     gdt_entries[num].access      = access;
 }
 
+static void write_tss64(int32_t num, uint64_t base, uint32_t limit) {
+    struct tss64_descriptor_struct *tss_desc = (struct tss64_descriptor_struct *)&gdt_entries[num];
+    tss_desc->limit_low = limit & 0xFFFF;
+    tss_desc->base_low = base & 0xFFFF;
+    tss_desc->base_middle = (base >> 16) & 0xFF;
+    tss_desc->access = 0x89; /* Present, Ring 0, 64-bit TSS (Available) */
+    tss_desc->granularity = ((limit >> 16) & 0x0F);
+    tss_desc->base_high = (base >> 24) & 0xFF;
+    tss_desc->base_upper = (uint32_t)(base >> 32);
+    tss_desc->reserved = 0;
+}
+
+void set_kernel_stack(uint64_t rsp0) {
+    tss_entry.rsp0 = rsp0;
+}
+
 void init_gdt(void) {
-    gdt_ptr.limit = (sizeof(struct gdt_entry_struct) * 6) - 1;
-    gdt_ptr.base  = (uint32_t)&gdt_entries;
+    gdt_ptr.limit = sizeof(gdt_entries) - 1;
+    gdt_ptr.base  = (uint64_t)(uintptr_t)&gdt_entries;
 
-    gdt_set_gate(0, 0, 0, 0, 0);                // Null segment
-    gdt_set_gate(1, 0, 0xFFFFFFFF, 0x9A, 0xCF); // Code segment
-    gdt_set_gate(2, 0, 0xFFFFFFFF, 0x92, 0xCF); // Data segment
-    gdt_set_gate(3, 0, 0xFFFFFFFF, 0xFA, 0xCF); // User mode code segment
-    gdt_set_gate(4, 0, 0xFFFFFFFF, 0xF2, 0xCF); // User mode data segment
-    
-    // Create an emergency kernel stack for TSS
-    static uint8_t emergency_stack[16384];
-    write_tss(5, 0x10, (uint32_t)emergency_stack + 16384);
+    memset(&gdt_entries, 0, sizeof(gdt_entries));
+    memset(&tss_entry, 0, sizeof(tss_entry));
 
-    gdt_flush((uint32_t)&gdt_ptr);
+    /* 0x00: Null segment */
+    gdt_set_gate(0, 0, 0, 0, 0);
+
+    /* 0x08: 64-bit Kernel Code segment (L=1, D=0, DPL=0, Present=1, Exec/Read) */
+    gdt_set_gate(1, 0, 0xFFFFFFFF, 0x9A, 0x20);
+
+    /* 0x10: 64-bit Kernel Data segment (DPL=0, Present=1, Read/Write) */
+    gdt_set_gate(2, 0, 0xFFFFFFFF, 0x92, 0x00);
+
+    /* 0x18: 64-bit User Data segment (0x18 | 3 = 0x1B, DPL=3, Present=1, Read/Write) */
+    gdt_set_gate(3, 0, 0xFFFFFFFF, 0xF2, 0x00);
+
+    /* 0x20: 64-bit User Code segment (0x20 | 3 = 0x23, L=1, D=0, DPL=3, Present=1, Exec/Read) */
+    gdt_set_gate(4, 0, 0xFFFFFFFF, 0xFA, 0x20);
+
+    /* Set default kernel stack in TSS */
+    tss_entry.rsp0 = (uint64_t)(uintptr_t)emergency_kernel_stack + sizeof(emergency_kernel_stack);
+    tss_entry.iomap_base = sizeof(tss_entry);
+
+    /* 0x28: 64-bit TSS occupies two 8-byte descriptors (indices 5 & 6) */
+    write_tss64(5, (uint64_t)(uintptr_t)&tss_entry, sizeof(tss_entry) - 1);
+
+    gdt_flush((uint64_t)(uintptr_t)&gdt_ptr);
     tss_flush();
-    
-    terminal_setcolor(10); // Light Green
-    printf("[VOLTRA KERNEL] Global Descriptor Table (GDT) Initialized.\n");
-    terminal_setcolor(15); // White
+
+    printk("[VOLTRA KERNEL] 64-Bit Global Descriptor Table (GDT) & TSS Initialized.\n");
 }

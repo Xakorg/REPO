@@ -83,7 +83,25 @@ Window {
     Connections {
         target: OOBE
         function onOobeFinished() {
-            Qt.quit();
+            // Boot -> OOBE -> desktop. This handler used to call Qt.quit(),
+            // which tore down the display server the moment setup finished and
+            // is why a first boot never reached a usable session.
+            var comp = Qt.createComponent("qrc:/Desktop.qml");
+            if (comp.status === Component.Ready) {
+                var desktop = comp.createObject(null);
+                if (desktop) {
+                    if (typeof desktop.showFullScreen === "function")
+                        desktop.showFullScreen();
+                    else if (typeof desktop.show === "function")
+                        desktop.show();
+                    mainWindow.close();
+                    Qt.callLater(function() { mainWindow.destroy(); });
+                    console.log("[OOBE] setup complete, desktop session started");
+                    return;
+                }
+            }
+            console.error("[OOBE] hand-off to desktop failed ->",
+                          comp.errorString ? comp.errorString() : "unknown error");
         }
         function onXakteirAuthSuccess() {
             console.log("[Main] Xakteir auth success!");

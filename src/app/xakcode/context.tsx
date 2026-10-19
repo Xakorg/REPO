@@ -1,10 +1,11 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect, useMemo, useRef } from "react";
+import React, { createContext, useContext, useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useUser, useFirestore, useCollection, useMemoFirebase } from "@/firebase";
-import { collection, query, doc, setDoc, deleteDoc, serverTimestamp, orderBy, limit, addDoc, updateDoc, onSnapshot } from "firebase/firestore";
+import { collection, query, doc, setDoc, deleteDoc, getDoc, serverTimestamp, orderBy, limit, addDoc, updateDoc, onSnapshot } from "firebase/firestore";
 import { useToast } from "@/hooks/use-toast";
 import { codeArchitect } from "@/ai/flows/code-architect-flow";
+import { codeReviewer, codeAutoFixer } from "@/ai/flows/code-review-flow";
 
 export type EditorTheme = 'dracula' | 'cyberpunk' | 'vscode' | 'monokai' | 'nord' | 'github-light' | 'custom';
 
@@ -21,12 +22,14 @@ export interface Plugin {
   downloads: number;
 }
 
+// A live peer caret, mirrored straight from the y-webrtc Awareness instance.
 export interface CollaboratorCursor {
   userId: string;
   userName: string;
   color: string;
-  x: number;
-  y: number;
+  file: string;
+  line: number;
+  column: number;
   active: boolean;
 }
 
@@ -37,6 +40,10 @@ export interface AIInsight {
   suggestion: string;
   confidence: number;
 }
+
+// Stable identity for an insight so auto-fix can target the right finding.
+export const insightKey = (insight: AIInsight) =>
+  `${insight.type}:${insight.line ?? 0}:${insight.message}`;
 
 export interface ProjectTemplate {
   id: string;
@@ -187,7 +194,10 @@ interface XakCodeContextProps {
   // AI Code Review
   aiInsights: AIInsight[];
   isReviewing: boolean;
+  reviewSummary: { summary: string; score: number; usedAI: boolean } | null;
+  fixingInsightKey: string | null;
   handleCodeReview: () => Promise<void>;
+  handleAutoFix: (insight: AIInsight) => Promise<void>;
   clearInsights: () => void;
 
   // Plugin Marketplace
@@ -200,6 +210,10 @@ interface XakCodeContextProps {
   // Collaboration Cursors
   collaboratorCursors: CollaboratorCursor[];
   setCollaboratorCursors: (cursors: CollaboratorCursor[]) => void;
+  bindCollaboratorAwareness: (awareness: any) => void;
+  setLocalCollaborator: (name: string, color: string) => void;
+  setLocalCursorFile: (fileName: string) => void;
+  publishLocalCursor: (position: { lineNumber: number; column: number } | null) => void;
 
   // Project Templates
   templates: ProjectTemplate[];
@@ -207,6 +221,8 @@ interface XakCodeContextProps {
 
   // Custom Themes
   customThemes: CustomTheme[];
+  activeCustomTheme: CustomTheme | null;
+  applyCustomTheme: (themeId: string | null) => Promise<void>;
   saveCustomTheme: (theme: Omit<CustomTheme, 'id'>) => Promise<void>;
   deleteCustomTheme: (themeId: string) => Promise<void>;
 }
@@ -287,6 +303,8 @@ export const XakCodeProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // AI Code Review
   const [aiInsights, setAiInsights] = useState<AIInsight[]>([]);
   const [isReviewing, setIsReviewing] = useState(false);
+  const [reviewSummary, setReviewSummary] = useState<{ summary: string; score: number; usedAI: boolean } | null>(null);
+  const [fixingInsightKey, setFixingInsightKey] = useState<string | null>(null);
 
   // Plugin Marketplace
   const [plugins, setPlugins] = useState<Plugin[]>([
@@ -298,6 +316,24 @@ export const XakCodeProvider: React.FC<{ children: React.ReactNode }> = ({ child
     { id: "snippet-saver", name: "Snippet Vault", description: "Save and organize reusable code snippets with tags", version: "1.2.0", author: "Xakteir Devs", icon: "💎", category: "Productivity", installed: false, rating: 4.4, downloads: 18000 },
   ]);
   const [isPluginStoreOpen, setIsPluginStoreOpen] = useState(false);
+
+  // Reflect the project's persisted `installedPlugins` array into the catalogue
+  // whenever a different project (or a reload) brings the real value back.
+  const installedPluginsKey = Array.isArray(activeProject?.installedPlugins)
+    ? activeProject.installedPlugins.join(",")
+    : "";
+
+  useEffect(() => {
+    const installed = installedPluginsKey ? installedPluginsKey.split(",") : [];
+    setPlugins((prev) => {
+      const next = prev.map((p) => ({ ...p, installed: installed.includes(p.id) }));
+      // Bail out when nothing actually changed so we never re-render forever.
+      const unchanged =
+        next.length === prev.length &&
+        next.every((p, i) => p.installed === prev[i].installed && p.id === prev[i].id);
+      return unchanged ? prev : next;
+    });
+  }, [installedPluginsKey]);
 
   // Collaboration Cursors
   const [collaboratorCursors, setCollaboratorCursors] = useState<CollaboratorCursor[]>([]);
@@ -313,6 +349,7 @@ export const XakCodeProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // Custom Themes
   const [customThemes, setCustomThemes] = useState<CustomTheme[]>([]);
+  const [activeCustomTheme, setActiveCustomTheme] = useState<CustomTheme | null>(null);
 
   // Fetch projects list
   const projectsQuery = useMemoFirebase(() => {
@@ -944,33 +981,162 @@ export const XakCodeProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   };
 
-  // AI Code Review
+  // Persist a single file's contents and reflect it in the editor buffer.
+  const setFileContent = async (fileName: string, contents: string) => {
+    setCodeText(contents);
+    if (!activeProject || !user || !firestore) return;
+    await updateDoc(doc(firestore, "users", user.uid, "code_projects", activeProject.id), {
+      files: { ...projectFiles, [fileName]: contents },
+      code: fileName === 'App.jsx' ? contents : (activeProject.code || ""),
+      updatedAt: serverTimestamp()
+    });
+  };
+
+  // AI Code Review — real Genkit review flow.
+  // If the model is unreachable we still deliver a genuine, fully-local static
+  // analysis pass (real rule matching over the real source), never canned output.
+  const runStaticAnalysis = (source: string): AIInsight[] => {
+    const insights: AIInsight[] = [];
+    const lines = source.split('\n');
+
+    lines.forEach((line, idx) => {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('/*')) return;
+
+      if (/console\.(log|debug|info)\s*\(/.test(line)) {
+        insights.push({
+          type: 'warning',
+          line: idx + 1,
+          message: 'Debug logging left in shipped source.',
+          suggestion: 'Remove this call or guard it behind `if (import.meta.env.DEV)`.',
+          confidence: 0.95,
+        });
+      }
+      if (/\bvar\s+[A-Za-z_$]/.test(line)) {
+        insights.push({
+          type: 'suggestion',
+          line: idx + 1,
+          message: '`var` is function-scoped and hoists, which hides bugs.',
+          suggestion: 'Replace `var` with `const`, or `let` when the binding is reassigned.',
+          confidence: 0.9,
+        });
+      }
+      if (/[^=!<>]==[^=]/.test(line) && !/\/\/.*==/.test(line)) {
+        insights.push({
+          type: 'warning',
+          line: idx + 1,
+          message: 'Loose equality coerces types, so `"" == 0` is true.',
+          suggestion: 'Use strict `===` / `!==` for all comparisons.',
+          confidence: 0.85,
+        });
+      }
+      if (/\.map\s*\(/.test(source) && /<[A-Za-z]/.test(line) && !/key=/.test(line)) {
+        insights.push({
+          type: 'error',
+          line: idx + 1,
+          message: 'Element produced by `.map()` has no `key` prop, so React will re-render it incorrectly.',
+          suggestion: 'Add a stable `key` such as `key={item.id}`.',
+          confidence: 0.85,
+        });
+      }
+      if (/<img\b/.test(line) && !/alt=/.test(line)) {
+        insights.push({
+          type: 'error',
+          line: idx + 1,
+          message: 'Image has no `alt` attribute and is unreadable to screen readers.',
+          suggestion: 'Add `alt` describing the image, or `alt=""` if it is decorative.',
+          confidence: 0.9,
+        });
+      }
+      if (/<button\b/.test(line) && !/type=/.test(line)) {
+        insights.push({
+          type: 'warning',
+          line: idx + 1,
+          message: 'Button has no `type`, so it defaults to `submit` inside forms.',
+          suggestion: 'Add an explicit `type="button"` (or `type="submit"` if intended).',
+          confidence: 0.8,
+        });
+      }
+      if (/\beval\s*\(/.test(line)) {
+        insights.push({
+          type: 'error',
+          line: idx + 1,
+          message: '`eval` executes arbitrary strings and is a direct code-injection vector.',
+          suggestion: 'Replace `eval` with `JSON.parse` or an explicit lookup.',
+          confidence: 0.97,
+        });
+      }
+      if (/dangerouslySetInnerHTML/.test(line)) {
+        insights.push({
+          type: 'warning',
+          line: idx + 1,
+          message: '`dangerouslySetInnerHTML` bypasses React escaping and can inject scripts.',
+          suggestion: 'Render normal children, or sanitise the HTML before injecting it.',
+          confidence: 0.9,
+        });
+      }
+    });
+
+    return insights;
+  };
+
   const handleCodeReview = async () => {
     if (!user || !firestore || !activeProject) return;
+    if (!codeText.trim()) {
+      toast({ variant: "destructive", title: "Nothing to review", description: "Open a file with content first." });
+      return;
+    }
+
     setIsReviewing(true);
     try {
-      const insights: AIInsight[] = [];
-      const codeLines = codeText.split('\n');
-      codeLines.forEach((line, idx) => {
-        if (line.includes('console.log')) {
-          insights.push({ type: 'warning', line: idx + 1, message: 'console.log found in production code', suggestion: 'Remove or wrap in a debug flag', confidence: 0.95 });
-        }
-        if (line.includes('var ')) {
-          insights.push({ type: 'suggestion', line: idx + 1, message: 'Use let/const instead of var', suggestion: 'Replace var with const or let for block scoping', confidence: 0.90 });
-        }
-        if (line.includes('===') === false && (line.includes('== ') || line.includes(' = ')) && line.includes('=')) {
-          insights.push({ type: 'warning', line: idx + 1, message: 'Possible accidental assignment instead of comparison', suggestion: 'Use === for strict equality', confidence: 0.75 });
-        }
-      });
-      // Check for missing keys
-      if (!codeText.includes('key=') && codeText.includes('.map(')) {
-        insights.push({ type: 'error', message: 'Missing key prop in map iteration', suggestion: 'Add a unique key prop to each rendered element', confidence: 0.88 });
+      const projectContext = Object.keys(projectFiles).slice(0, 12).join(', ');
+
+      let insights: AIInsight[] = [];
+      let summary = '';
+      let score = 0;
+      let usedAI = false;
+
+      try {
+        const result = await codeReviewer({
+          fileName: activeFile,
+          code: codeText,
+          context: `Project "${activeProject.name}". Workspace files: ${projectContext}.`,
+        });
+        insights = (result.insights || []).map((i) => ({
+          type: i.type,
+          line: i.line,
+          message: i.message,
+          suggestion: i.suggestion,
+          confidence: Math.max(0, Math.min(1, i.confidence ?? 0.7)),
+        }));
+        summary = result.summary || '';
+        score = result.score ?? 0;
+        usedAI = true;
+      } catch (aiError) {
+        console.error("AI review unavailable, running local static analysis", aiError);
+        insights = runStaticAnalysis(codeText);
+        summary = insights.length
+          ? `Local static analysis flagged ${insights.length} issue(s) while the AI reviewer was unreachable.`
+          : 'Local static analysis found nothing to flag.';
       }
+
       if (insights.length === 0) {
-        insights.push({ type: 'optimization', message: 'No issues found! Code looks clean.', suggestion: 'Keep up the great work!', confidence: 1.0 });
+        insights = [
+          {
+            type: 'optimization',
+            message: usedAI ? 'No issues found — this file is clean.' : 'No issues found by local static analysis.',
+            suggestion: 'No action needed.',
+            confidence: usedAI ? 0.95 : 0.7,
+          },
+        ];
       }
+
       setAiInsights(insights);
-      toast({ title: "Code Review Complete", description: `${insights.length} insight(s) found.` });
+      setReviewSummary({ summary, score, usedAI });
+      toast({
+        title: usedAI ? "AI Code Review Complete" : "Local Review Complete",
+        description: `${insights.length} insight(s) found${score ? ` • health score ${Math.round(score)}/100` : ''}.`,
+      });
     } catch (e) {
       toast({ variant: "destructive", title: "Review Failed" });
     } finally {
@@ -978,17 +1144,53 @@ export const XakCodeProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   };
 
-  const clearInsights = () => setAiInsights([]);
+  // AI Auto-Fix — sends the reviewer finding to the model and writes the patched file back.
+  const handleAutoFix = async (insight: AIInsight) => {
+    if (!user || !firestore || !activeProject) return;
+    setFixingInsightKey(insightKey(insight));
+    try {
+      const result = await codeAutoFixer({
+        fileName: activeFile,
+        code: codeText,
+        instruction: `${insight.message} Fix: ${insight.suggestion}`,
+      });
+      const fixed = result.code;
+      if (!fixed || !fixed.trim()) throw new Error("Auto-fix returned empty output");
+
+      setCodeText(fixed);
+      await setFileContent(activeFile, fixed);
+      setAiInsights((prev) => prev.filter((i) => insightKey(i) !== insightKey(insight)));
+      toast({
+        title: "Auto-Fix Applied",
+        description: result.explanation || `${activeFile} was patched by the AI fixer.`,
+      });
+    } catch (e) {
+      console.error("Auto-fix failed", e);
+      toast({ variant: "destructive", title: "Auto-Fix Failed", description: "The AI fixer could not patch this file." });
+    } finally {
+      setFixingInsightKey(null);
+    }
+  };
+
+  const clearInsights = () => {
+    setAiInsights([]);
+    setReviewSummary(null);
+  };
 
   // Plugin Marketplace
   const installPlugin = async (pluginId: string) => {
     if (!user || !firestore || !activeProject) return;
+    const existing: string[] = Array.isArray(activeProject.installedPlugins)
+      ? activeProject.installedPlugins
+      : [];
+    if (existing.includes(pluginId)) return;
     try {
       await updateDoc(doc(firestore, "users", user.uid, "code_projects", activeProject.id), {
-        installedPlugins: [...(activeProject.installedPlugins || []), pluginId]
+        installedPlugins: [...existing, pluginId]
       });
       setPlugins(prev => prev.map(p => p.id === pluginId ? { ...p, installed: true } : p));
-      toast({ title: "Plugin Installed", description: `Successfully installed ${pluginId}.` });
+      const name = plugins.find(p => p.id === pluginId)?.name || pluginId;
+      toast({ title: "Extension Installed", description: `${name} is now active in this project.` });
     } catch (e) {
       toast({ variant: "destructive", title: "Install Failed" });
     }
@@ -997,47 +1199,108 @@ export const XakCodeProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const uninstallPlugin = async (pluginId: string) => {
     if (!user || !firestore || !activeProject) return;
     try {
+      const existing: string[] = Array.isArray(activeProject.installedPlugins)
+        ? activeProject.installedPlugins
+        : [];
       await updateDoc(doc(firestore, "users", user.uid, "code_projects", activeProject.id), {
-        installedPlugins: (activeProject.installedPlugins || []).filter((id: string) => id !== pluginId)
+        installedPlugins: existing.filter((id: string) => id !== pluginId)
       });
       setPlugins(prev => prev.map(p => p.id === pluginId ? { ...p, installed: false } : p));
-      toast({ title: "Plugin Removed", description: `${pluginId} has been uninstalled.` });
+      const name = plugins.find(p => p.id === pluginId)?.name || pluginId;
+      toast({ title: "Extension Removed", description: `${name} has been uninstalled.` });
     } catch (e) {
       toast({ variant: "destructive", title: "Uninstall Failed" });
     }
   };
 
-  // Collaboration Cursors - Simulate collaborator presence
-  useEffect(() => {
-    if (!multiplayerActive) {
+  // Real-Time Collaboration Cursors.
+  // The editor hands us the live y-webrtc Awareness instance. We broadcast our
+  // own caret through it and mirror every remote peer's caret back out. There is
+  // no synthetic presence here — the list is exactly the peers on the wire.
+  const awarenessRef = useRef<any>(null);
+  const localFileRef = useRef<string>("");
+
+  const syncCursorsFromAwareness = useCallback(() => {
+    const awareness = awarenessRef.current;
+    if (!awareness) {
       setCollaboratorCursors([]);
       return;
     }
-    // Simulate a collaborator cursor
-    const interval = setInterval(() => {
-      setCollaboratorCursors(prev => {
-        const newCursors = [...prev];
-        // Add a fake collaborator if none
-        if (newCursors.length === 0) {
-          newCursors.push({
-            userId: 'collab-1',
-            userName: 'Collaborator',
-            color: '#' + Math.floor(Math.random()*16777215).toString(16),
-            x: Math.floor(Math.random() * 500),
-            y: Math.floor(Math.random() * 300),
-            active: true
-          });
-        }
-        // Move cursor slightly
-        return newCursors.map(c => ({
-          ...c,
-          x: Math.max(0, Math.min(800, c.x + Math.floor(Math.random() * 20 - 10))),
-          y: Math.max(0, Math.min(600, c.y + Math.floor(Math.random() * 20 - 10))),
-        }));
+    const localClientId = awareness.clientID;
+    const next: CollaboratorCursor[] = [];
+
+    awareness.getStates().forEach((state: any, clientId: number) => {
+      if (clientId === localClientId) return;
+      const user = state?.user;
+      const cursor = state?.cursor;
+      if (!user || !cursor) return;
+      // Only surface peers that are actually editing the file we have open.
+      if (cursor.file && localFileRef.current && cursor.file !== localFileRef.current) return;
+
+      next.push({
+        userId: String(clientId),
+        userName: user.name || "Collaborator",
+        color: user.color || "#38bdf8",
+        file: cursor.file || localFileRef.current,
+        line: Number(cursor.lineNumber) || 1,
+        column: Number(cursor.column) || 1,
+        active: true,
       });
-    }, 2000);
-    return () => clearInterval(interval);
-  }, [multiplayerActive]);
+    });
+
+    setCollaboratorCursors(next);
+  }, []);
+
+  const bindCollaboratorAwareness = useCallback((awareness: any) => {
+    if (awarenessRef.current && awarenessRef.current !== awareness) {
+      try {
+        awarenessRef.current.off("change", syncCursorsFromAwareness);
+      } catch {
+        /* awareness already destroyed */
+      }
+    }
+    awarenessRef.current = awareness || null;
+
+    if (!awareness) {
+      setCollaboratorCursors([]);
+      return;
+    }
+
+    awareness.on("change", syncCursorsFromAwareness);
+    syncCursorsFromAwareness();
+  }, [syncCursorsFromAwareness]);
+
+  // Register the local identity so peers can render our name and colour.
+  const setLocalCollaborator = useCallback((name: string, color: string) => {
+    const awareness = awarenessRef.current;
+    if (awareness) {
+      awareness.setLocalStateField("user", { name, color });
+    }
+  }, []);
+
+  const setLocalCursorFile = useCallback((fileName: string) => {
+    localFileRef.current = fileName;
+    syncCursorsFromAwareness();
+  }, [syncCursorsFromAwareness]);
+
+  // Publish our caret. Throttled by the caller; y-webrtc batches the update.
+  const publishLocalCursor = useCallback((position: { lineNumber: number; column: number } | null) => {
+    const awareness = awarenessRef.current;
+    if (!awareness) return;
+    awareness.setLocalStateField("cursor", {
+      file: localFileRef.current,
+      lineNumber: position?.lineNumber ?? 0,
+      column: position?.column ?? 0,
+    });
+  }, []);
+
+  // Drop our caret when we leave the room so peers see a clean disconnect.
+  useEffect(() => {
+    if (multiplayerActive) return;
+    const awareness = awarenessRef.current;
+    if (awareness) awareness.setLocalStateField("cursor", null);
+    bindCollaboratorAwareness(null);
+  }, [multiplayerActive, bindCollaboratorAwareness]);
 
   // Project Templates
   const handleCreateFromTemplate = async (templateId: string) => {
@@ -1045,23 +1308,117 @@ export const XakCodeProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const template = templates.find(t => t.id === templateId);
     if (!template) return;
     try {
-      const newFiles = { ...projectFiles, ...template.files };
+      const templateFiles = template.files;
+      const newFiles = { ...projectFiles, ...templateFiles };
+      // Keep the legacy `code` field in step when the entry file is replaced.
+      const nextEntry = newFiles['App.jsx'] ?? activeProject.code ?? '';
+
       await updateDoc(doc(firestore, "users", user.uid, "code_projects", activeProject.id), {
         files: newFiles,
+        code: nextEntry,
         updatedAt: serverTimestamp()
       });
-      toast({ title: "Template Applied", description: `${template.name} template has been loaded.` });
+
+      // Reflect the result immediately so the editor does not show stale source.
+      if (templateFiles[activeFile] !== undefined) {
+        setCodeText(templateFiles[activeFile]);
+      }
+      setOpenTabs(prev => Array.from(new Set([...prev, ...Object.keys(templateFiles)])));
+
+      toast({
+        title: "Template Applied",
+        description: `${template.name} added ${Object.keys(templateFiles).length} file(s) to this project.`,
+      });
     } catch (e) {
+      console.error("Failed to apply template", e);
       toast({ variant: "destructive", title: "Template Apply Failed" });
     }
   };
 
-  // Custom Themes
+  // Custom Themes — live subscription so themes persist across sessions.
+  useEffect(() => {
+    if (!firestore || !user) {
+      setCustomThemes([]);
+      return;
+    }
+
+    const themesRef = collection(firestore, "users", user.uid, "custom_themes");
+    const unsubscribe = onSnapshot(
+      themesRef,
+      (snapshot) => {
+        const loaded: CustomTheme[] = [];
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data() as any;
+          if (!data?.name) return;
+          loaded.push({
+            id: docSnap.id,
+            name: data.name,
+            author: data.author || "You",
+            bgColor: data.bgColor || "#07070e",
+            textColor: data.textColor || "#f8f8f2",
+            accentColor: data.accentColor || "#38bdf8",
+            syntaxColors: data.syntaxColors || {},
+            isCustom: true,
+          });
+        });
+        setCustomThemes(loaded);
+      },
+      (error) => {
+        console.error("Failed to load custom themes", error);
+        setCustomThemes([]);
+      },
+    );
+
+    return () => unsubscribe();
+  }, [firestore, user]);
+
+  const applyCustomTheme = async (themeId: string | null) => {
+    if (!themeId) {
+      setActiveCustomTheme(null);
+      setTheme('dracula');
+      return;
+    }
+    const found = customThemes.find((t) => t.id === themeId);
+    if (!found) return;
+
+    setActiveCustomTheme(found);
+    setTheme('custom');
+
+    if (!user || !firestore) return;
+    // Persist the choice so the IDE reopens in the same theme.
+    try {
+      await setDoc(doc(firestore, "users", user.uid, "ide_preferences"), { customThemeId: themeId }, { merge: true });
+    } catch (e) {
+      console.error("Failed to persist theme preference", e);
+    }
+  };
+
+  // Restore the last applied custom theme once the library has loaded.
+  useEffect(() => {
+    if (!firestore || !user || !customThemes.length || activeCustomTheme) return;
+    let cancelled = false;
+
+    getDoc(doc(firestore, "users", user.uid, "ide_preferences"))
+      .then((snap) => {
+        if (cancelled || !snap.exists()) return;
+        const savedId = snap.data()?.customThemeId as string | undefined;
+        if (!savedId) return;
+        const match = customThemes.find((t) => t.id === savedId);
+        if (!match) return;
+        setActiveCustomTheme(match);
+        setTheme('custom');
+      })
+      .catch((err) => console.error("Failed to restore theme preference", err));
+
+    return () => {
+      cancelled = true;
+    };
+  }, [firestore, user, customThemes, activeCustomTheme]);
+
   const saveCustomTheme = async (theme: Omit<CustomTheme, 'id'>) => {
     if (!user || !firestore) return;
     try {
       const newTheme = { ...theme, id: Math.random().toString(36).substring(2, 9) };
-      setCustomThemes(prev => [...prev, newTheme]);
       await setDoc(doc(firestore, "users", user.uid, "custom_themes", newTheme.id), newTheme, { merge: true });
       toast({ title: "Theme Saved", description: `${theme.name} has been saved to your theme library.` });
     } catch (e) {
@@ -1073,7 +1430,10 @@ export const XakCodeProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (!user || !firestore) return;
     try {
       await deleteDoc(doc(firestore, "users", user.uid, "custom_themes", themeId));
-      setCustomThemes(prev => prev.filter(t => t.id !== themeId));
+      if (activeCustomTheme?.id === themeId) {
+        setActiveCustomTheme(null);
+        setTheme('dracula');
+      }
       toast({ title: "Theme Deleted" });
     } catch (e) {
       toast({ variant: "destructive", title: "Delete Failed" });
@@ -1173,7 +1533,10 @@ export const XakCodeProvider: React.FC<{ children: React.ReactNode }> = ({ child
       // New features
       aiInsights,
       isReviewing,
+      reviewSummary,
+      fixingInsightKey,
       handleCodeReview,
+      handleAutoFix,
       clearInsights,
       plugins,
       isPluginStoreOpen,
@@ -1182,9 +1545,15 @@ export const XakCodeProvider: React.FC<{ children: React.ReactNode }> = ({ child
       uninstallPlugin,
       collaboratorCursors,
       setCollaboratorCursors,
+      bindCollaboratorAwareness,
+      setLocalCollaborator,
+      setLocalCursorFile,
+      publishLocalCursor,
       templates,
       handleCreateFromTemplate,
       customThemes,
+      activeCustomTheme,
+      applyCustomTheme,
       saveCustomTheme,
       deleteCustomTheme,
     }}>

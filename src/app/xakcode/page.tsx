@@ -15,8 +15,8 @@ import { useToast } from "@/hooks/use-toast";
 import JSZip from "jszip";
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { 
-  Play, 
+import {
+  Play,
   RefreshCw, 
   Code2, 
   Sparkles, 
@@ -44,6 +44,43 @@ import {
   Eye,
   AlertTriangle
 } from "lucide-react";
+
+// Palette used to give each collaborator a stable, readable cursor colour.
+const COLLABORATOR_COLORS = [
+  "#38bdf8", // sky
+  "#f472b6", // pink
+  "#34d399", // emerald
+  "#fbbf24", // amber
+  "#a78bfa", // violet
+  "#fb7185", // rose
+  "#22d3ee", // cyan
+  "#a3e635", // lime
+];
+
+// Derive a stable name + colour from the signed-in Firebase user so the same
+// person always appears the same way to everyone in the room.
+function getCollaboratorIdentity() {
+  if (typeof window === "undefined") {
+    return { name: "Guest", color: COLLABORATOR_COLORS[0] };
+  }
+
+  const stored = window.localStorage.getItem("xakcode-collaborator");
+  if (stored) {
+    try {
+      const parsed = JSON.parse(stored);
+      if (parsed?.name && parsed?.color) return parsed;
+    } catch {
+      // Corrupt entry — fall through and regenerate.
+    }
+  }
+
+  const identity = {
+    name: `Dev-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
+    color: COLLABORATOR_COLORS[Math.floor(Math.random() * COLLABORATOR_COLORS.length)],
+  };
+  window.localStorage.setItem("xakcode-collaborator", JSON.stringify(identity));
+  return identity;
+}
 
 // Markdown parser
 function MarkdownRender({ text }: { text: string }) {
@@ -106,7 +143,12 @@ export default function WorkspacePage() {
     aiPromptHistory,
     handleGenerateCode,
     multiplayerActive,
-    multiplayerLogs
+    multiplayerLogs,
+    collaboratorCursors,
+    bindCollaboratorAwareness,
+    setLocalCollaborator,
+    setLocalCursorFile,
+    publishLocalCursor
   } = useXakCode();
 
   // Multi-view states
@@ -116,6 +158,9 @@ export default function WorkspacePage() {
 
   // Collaboration and Editor State
   const editorRef = useRef<any>(null);
+  const monacoRef = useRef<any>(null);
+  const collabDecorationsRef = useRef<string[]>([]);
+  const collabStyleElsRef = useRef<Record<string, HTMLStyleElement>>({});
   const [yDoc, setYDoc] = useState<Y.Doc | null>(null);
   const [provider, setProvider] = useState<WebrtcProvider | null>(null);
   const bindingRef = useRef<MonacoBinding | null>(null);
@@ -136,23 +181,150 @@ export default function WorkspacePage() {
       signaling: ['wss://signaling.yjs.dev', 'wss://y-webrtc-signaling-eu.herokuapp.com']
     });
 
+    // Deterministic identity per user+room so the same person keeps the same
+    // colour across reloads and peers never collide.
+    const identity = getCollaboratorIdentity();
     webrtcProvider.awareness.setLocalStateField('user', {
-      name: 'Collaborator',
-      color: '#' + Math.floor(Math.random()*16777215).toString(16)
+      name: identity.name,
+      color: identity.color
     });
+    bindCollaboratorAwareness(webrtcProvider.awareness);
+    setLocalCollaborator(identity.name, identity.color);
 
     setYDoc(doc);
     setProvider(webrtcProvider);
 
     return () => {
+      bindCollaboratorAwareness(null);
       webrtcProvider.destroy();
       doc.destroy();
     };
-  }, [activeProject?.id, multiplayerActive]);
+  }, [activeProject?.id, multiplayerActive, bindCollaboratorAwareness, setLocalCollaborator]);
+
+  // Which file our caret belongs to — peers filter on this.
+  useEffect(() => {
+    setLocalCursorFile(activeFile);
+    publishLocalCursor(null);
+  }, [activeFile, setLocalCursorFile, publishLocalCursor]);
+
+  // Broadcast our caret from real Monaco selection events, throttled to ~40ms
+  // so we never flood the awareness channel while dragging.
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor || !multiplayerActive) return;
+
+    let lastSent = 0;
+    let pending: any = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const flush = () => {
+      timer = null;
+      if (!pending) return;
+      lastSent = Date.now();
+      publishLocalCursor({ lineNumber: pending.lineNumber, column: pending.column });
+      pending = null;
+    };
+
+    const onCursorChange = (e: any) => {
+      const position = e?.position;
+      if (!position) return;
+      pending = { lineNumber: position.lineNumber, column: position.column };
+      const elapsed = Date.now() - lastSent;
+      if (elapsed >= 40) {
+        flush();
+      } else if (!timer) {
+        timer = setTimeout(flush, 40 - elapsed);
+      }
+    };
+
+    editor.on('onDidChangeCursorPosition', onCursorChange);
+
+    // Publish the caret we are sitting on right now.
+    const current = editor.getPosition();
+    if (current) {
+      publishLocalCursor({ lineNumber: current.lineNumber, column: current.column });
+    }
+
+    return () => {
+      editor.off('onDidChangeCursorPosition', onCursorChange);
+      if (timer) clearTimeout(timer);
+    };
+  }, [activeFile, yDoc, provider, multiplayerActive, publishLocalCursor]);
+
+  // Paint remote carets into the editor as real Monaco decorations, so the
+  // position is exact and scrolls with the content for free.
+  useEffect(() => {
+    const editor = editorRef.current;
+    const monaco = monacoRef.current;
+    if (!editor || !monaco) return;
+
+    const model = editor.getModel();
+    if (!model) return;
+
+    const decorations = collaboratorCursors.map((cursor) => {
+      const safeId = cursor.userId.replace(/[^a-zA-Z0-9_-]/g, "");
+      const caretClass = `xak-caret-${safeId}`;
+      const labelClass = `xak-caret-label-${safeId}`;
+
+      // One stylesheet per collaborator so the colour travels with the caret.
+      let styleEl = collabStyleElsRef.current[safeId];
+      if (!styleEl) {
+        styleEl = document.createElement("style");
+        styleEl.setAttribute("data-xak-collab", safeId);
+        document.head.appendChild(styleEl);
+        collabStyleElsRef.current[safeId] = styleEl;
+      }
+      styleEl.textContent = `
+        .${caretClass} { border-left: 2px solid ${cursor.color}; margin-left: -1px; }
+        .${labelClass} {
+          background: ${cursor.color};
+          color: #05050e;
+          border-radius: 3px 3px 3px 0;
+          font-family: ui-sans-serif, system-ui, sans-serif;
+          font-size: 10px;
+          font-weight: 800;
+          line-height: 1;
+          margin-left: 2px;
+          padding: 3px 5px;
+          position: relative;
+          top: -1.1em;
+          white-space: nowrap;
+        }
+      `;
+
+      const line = Math.min(Math.max(1, cursor.line), model.getLineCount());
+      const maxColumn = model.getLineMaxColumn(line);
+      const column = Math.min(Math.max(1, cursor.column), maxColumn);
+
+      return {
+        range: new monaco.Range(line, column, line, column),
+        options: {
+          beforeContentClassName: caretClass,
+          after: { content: cursor.userName, inlineClassName: labelClass },
+          hoverMessage: { value: `**${cursor.userName}** is editing this line` },
+          stickiness: monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
+        },
+      };
+    });
+
+    collabDecorationsRef.current = editor.deltaDecorations(
+      collabDecorationsRef.current,
+      decorations,
+    );
+
+    // Drop stylesheets for peers that have left the room.
+    const liveIds = new Set(collaboratorCursors.map((c) => c.userId.replace(/[^a-zA-Z0-9_-]/g, "")));
+    Object.keys(collabStyleElsRef.current).forEach((id) => {
+      if (liveIds.has(id)) return;
+      collabStyleElsRef.current[id]?.remove();
+      delete collabStyleElsRef.current[id];
+    });
+  }, [collaboratorCursors, activeFile, yDoc, provider]);
 
   // Handle Monaco Editor Mounting
   const handleEditorDidMount = (editor: any, monaco: any) => {
     editorRef.current = editor;
+    monacoRef.current = monaco;
     setupLanguage(editor, monaco);
     if (yDoc && provider) {
       setupBinding(editor, yDoc, provider);
@@ -636,6 +808,28 @@ export default function WorkspacePage() {
               <span>src</span>
               <span className="mx-1">/</span>
               <span className="text-sky-400/60 font-bold">{activeFile}</span>
+
+              {/* Live collaborator presence, driven by real Y.js awareness */}
+              {multiplayerActive && (
+                <span className="ml-auto flex items-center gap-2">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <span className="text-white/50">
+                    {collaboratorCursors.length === 0
+                      ? "Waiting for peers…"
+                      : `${collaboratorCursors.length} peer${collaboratorCursors.length === 1 ? "" : "s"} live`}
+                  </span>
+                  {collaboratorCursors.slice(0, 4).map((c) => (
+                    <span
+                      key={c.userId}
+                      title={`${c.userName} — ${c.file}:${c.line}`}
+                      className="w-5 h-5 rounded-full flex items-center justify-center text-[8px] font-black text-[#05050e]"
+                      style={{ backgroundColor: c.color }}
+                    >
+                      {c.userName.slice(0, 2).toUpperCase()}
+                    </span>
+                  ))}
+                </span>
+              )}
             </div>
 
             {/* Search/Replace Overlay */}

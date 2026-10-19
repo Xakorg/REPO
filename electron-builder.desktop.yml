@@ -1,0 +1,17 @@
+appId: "com.xakteir.desktop"
+productName: "Xakteir Desktop"
+directories:
+  output: "dist-electron-desktop"
+files:
+  - "main.js"
+  - "preload.js"
+win:
+  target: "nsis"
+nsis:
+  oneClick: true
+  perMachine: false
+  allowToChangeInstallationDirectory: false
+  artifactName: "Xakteir Desktop Setup 1.0.0.exe"
+  deleteAppDataOnUninstall: true
+extraMetadata:
+  main: "main.js"

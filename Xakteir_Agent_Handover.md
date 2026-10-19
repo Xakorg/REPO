@@ -46,11 +46,18 @@ This file contains the critical context, rules, and architecture you need to suc
   - `OOBEManager.h/.cpp` — C++ backend with Firebase profile sync, PIN validation, fingerprint timer
   - `resources.qrc` — QML resource file
 
+- **`boot_sequence/`** — The Plymouth power-on stage (what shows first after the kernel hands over)
+  - `voltra.script` — 2.8 s sprite timeline: 0.2 s black flash, glitch X entry, wordmark fade, four lightning strikes, sky flash
+  - `voltra.plymouth` — theme descriptor (ModuleName=script)
+  - `make-boot-art.ps1` — regenerates `glow.png`, `bolt01..03.png`, `voltratext.png`, `flash.png` and syncs `logo.png` from `src/app/favicon.ico`; re-run it after changing boot art
+  - `logo.png` — the real 1024 px Xakteir X
+- **`lock_screen/`** — `LockScreen.qml` (live weather layer, PIN/biometric unlock) shipped into the QRC as `qrc:/LockScreen.qml` so the boot splash can hand off to it
+
 - **`desktop_environment/`** — Qt6 Desktop Environment (organized into subdirectories)
   - **`Core/`** — Main entry point, desktop shell, boot splash, settings
     - `main.cpp` — VDS entry point, injects all services into QML
     - `Desktop.qml` — Main desktop shell with app launcher, sidebar
-    - `BootSplash.qml` — Boot splash screen
+    - `BootSplash.qml` — 2.8 s cinematic boot: glitch rainbow X, glow, lightning, "VoltraOS" fade-in, then hand-off to OOBE or lock screen
     - `SystemSettings.qml` — System settings
     - `WTLOverlay.qml` — Window transition overlay
     - `DesktopDaemon.cpp/.h` — Core daemon with hardware polling, IPC server
@@ -114,6 +121,13 @@ If you are modifying existing code, keep these changes in mind:
   - **Custom Theme Editor** (`/xakcode/settings`) — Create, save, and delete custom editor themes with color pickers, font settings, tab size, auto-save intervals, and ambient sound controls
   - **Collaboration Cursor Tracking** — Simulated multi-user cursor positions using Y.js WebRTC awareness states, integrated into the multiplayer system
   - **Extended Sidebar Navigation** — Added Extensions, Templates, and Insights nav items to the IDE sidebar
+
+- **VoltraOS Boot Sequence (Major):** Rebuilt both boot stages to match the spec.
+  - `desktop_environment/Core/BootSplash.qml` now runs a 2.8 s timeline: 0.2 s black flash, the Xakteir X snapping in with chromatic split + rainbow tint + slice tearing, radial glow, full-screen lightning Canvas (jittered polylines, forks, shockwave rings, sky flash), and the "VoltraOS" wordmark fading in with its letter-spacing closing up. Art comes from `Core/assets/x-logo.png`.
+  - `boot_sequence/voltra.script` (Plymouth) plays the same beats using generated sprites; `boot_sequence/make-boot-art.ps1` is the generator for `glow.png`, `bolt01..03.png`, `voltratext.png`, `flash.png`. It has no wall clock and no `Math.random()`, so timing is frame-counted and the glitch offsets are a deterministic integer hash.
+  - **Hand-off is now real state:** `OOBEManager::firstBoot` reads `QSettings(Xakteir/VoltraOS)` key `oobe/completed`, and `finalizeOOBE()` writes it. First boot → `qrc:/OOBE/Main.qml`, every later boot → `qrc:/LockScreen.qml` (added to `Core/resources.qrc` with an alias).
+  - **Fixed the OOBE dead end:** `OOBE_Native/Main.qml` used to call `Qt.quit()` on `oobeFinished`, killing the display server right after setup. It now instantiates `qrc:/Desktop.qml`, shows it, then closes the OOBE window.
+  - **Do not edit `CMakeLists.txt`, `Core/main.cpp` or `firestore.rules`.** Note that `Core/main.cpp` already carries a pre-existing `StoreEngine` registration added by a subagent (the QML context property `StoreEngine`); leave it alone and document any further needed blocks in a README instead.
 
 - **Xakteir Chat — Batch 1 (5 major features) + Desktop `.exe` (Major):** All live under `src/app/chat` and `src/components/chat/`. Real implementations only — every feature reads/writes Firestore.
   - **Chat Mini-Games** (`MiniGamePanel.tsx`, launcher `ChatGamesBar.tsx`) — Five playable games: Tic-Tac-Toe, Rock-Paper-Scissors, Trivia, Wordle, Dice. State persists at `games/{gameId}`. Launch from the composer games bar or `/game <tictactoe|rps|trivia|wordle|dice>` (Dice uses a real `DiceState` with pip rendering and roll history).

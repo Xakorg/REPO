@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "skipLibCheck": true
+  },
+  "files": [
+    "src/app/api/mail/decrypt/route.ts",
+    "src/app/api/mail/send/route.ts",
+    "src/app/api/mail/sync/route.ts",
+    "src/app/api/mail/vault/route.ts",
+    "src/app/api/mail/vault/[credentialId]/route.ts",
+    "src/app/api/mail/attachments/route.ts",
+    "src/app/api/mail/attachments/[...path]/route.ts"
+  ],
+  "include": []
+}

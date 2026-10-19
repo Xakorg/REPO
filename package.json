@@ -11,6 +11,7 @@
     "electron:build:xakchat": "cross-env CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --config electron-builder.xakchat.yml",
     "electron:dev:chat": "cross-env XAK_CHAT_URL=http://localhost:9002/chat electron desktop/xakchat/main.js",
     "electron:build:chat": "cross-env CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --config electron-builder.xakteir-chat.yml",
+    "electron:build:desktop": "cross-env CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --config electron-builder.desktop.yml",
     "genkit:dev": "genkit start -- tsx src/ai/dev.ts",
     "genkit:watch": "genkit start -- tsx --watch src/ai/dev.ts",
     "build": "next build",

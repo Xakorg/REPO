@@ -156,6 +156,10 @@ public:
 
     static QString defaultApiKey();
     static QString defaultProjectId();
+    static QString defaultAuthDomain();
+    static QString defaultStorageBucket();
+    static QString defaultMessagingSenderId();
+    static QString defaultAppId();
 
     // Restore whatever session was persisted. Safe to call on startup: it either
     // resumes a real session, falls back to a real guest identity, or reports an

@@ -1,28 +1,31 @@
+.code64
 .global perform_task_switch
 perform_task_switch:
-    /* Read arguments before modifying stack */
-    /* arg1: pointer to current task's ESP variable */
-    mov 4(%esp), %eax   
-    /* arg2: the next task's ESP */
-    mov 8(%esp), %ecx   
+    /* SysV AMD64 ABI:
+     * %rdi: pointer to current task's rsp storage (uint64_t*)
+     * %rsi: next task's rsp value (uint64_t)
+     */
 
-    /* Save the C Callee-Saved Registers for the CURRENT thread */
-    push %ebx
-    push %esi
-    push %edi
-    push %ebp
+    /* Save callee-saved registers of current thread */
+    pushq %rbx
+    pushq %rbp
+    pushq %r12
+    pushq %r13
+    pushq %r14
+    pushq %r15
 
-    /* Save the current stack pointer into the current task_t->esp */
-    mov %esp, (%eax)
+    /* Save current stack pointer into current task's descriptor */
+    movq %rsp, (%rdi)
 
-    /* MAGICAL THREAD SWAP! Overwrite the CPU's Stack Pointer with the NEW Thread's Stack! */
-    mov %ecx, %esp
+    /* Switch CPU stack pointer to new task */
+    movq %rsi, %rsp
 
-    /* Restore the registers that belonged to the NEW thread when it was last paused */
-    pop %ebp
-    pop %edi
-    pop %esi
-    pop %ebx
+    /* Restore callee-saved registers of new task */
+    popq %r15
+    popq %r14
+    popq %r13
+    popq %r12
+    popq %rbp
+    popq %rbx
 
-    /* Return seamlessly into the new thread! */
     ret

@@ -2,67 +2,43 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { XakCodeProvider, useXakCode } from "./context";
-import { usePathname, useRouter } from "next/navigation";
-import Link from "next/link";
-import { 
-  Code2, 
-  Terminal, 
-  Globe, 
-  Settings, 
-  Plus, 
-  FolderTree, 
-  FileCode, 
-  FileText, 
-  Trash2, 
-  Edit3, 
-  Copy, 
-  FolderOpen, 
+import { usePathname } from "next/navigation";
+import {
+  Code2,
+  Terminal,
+  Globe,
+  Settings,
+  Plus,
+  FolderTree,
+  FileCode,
+  FileText,
+  Trash2,
+  Edit3,
+  Copy,
   Loader2,
-  Tv, 
-  Sparkles, 
-  Rocket, 
-  Play, 
-  Activity, 
-  Cpu, 
+  Tv,
+  Sparkles,
+  Rocket,
+  Play,
+  Activity,
+  Cpu,
   HardDrive,
   UserCheck,
   ShieldPlus,
   RefreshCw,
   GitBranch,
-  Save,
   Plug,
   LayoutGrid,
-  Wrench,
-  Palette,
-  Eye,
-  Search,
-  Zap,
-  BookOpen,
-  Layers,
-  Puzzle,
-  X,
-  Check,
-  ArrowRight,
-  Crown,
-  Star,
-  Download,
-  Package,
-  Bot,
-  Users,
-  MapPin,
-  Compass
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 
 function IDELayoutInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const router = useRouter();
   const {
     user,
     projects,
@@ -89,19 +65,7 @@ function IDELayoutInner({ children }: { children: React.ReactNode }) {
     isCompiling,
     setIsCompiling,
     setCompileDuration,
-    aiInsights,
-    isReviewing,
-    handleCodeReview,
-    plugins,
-    isPluginStoreOpen,
-    setIsPluginStoreOpen,
-    installPlugin,
-    uninstallPlugin,
-    templates,
-    handleCreateFromTemplate,
-    customThemes,
-    saveCustomTheme,
-    deleteCustomTheme,
+    activeCustomTheme,
   } = useXakCode();
 
   // Resource Monitor States
@@ -196,12 +160,24 @@ function IDELayoutInner({ children }: { children: React.ReactNode }) {
     vscode: "bg-[#1e1e1e] text-[#d4d4d4]",
     monokai: "bg-[#272822] text-[#f8f8f2]",
     nord: "bg-[#2e3440] text-[#d8dee9]",
-    "github-light": "bg-[#f6f8fa] text-[#24292f]"
+    "github-light": "bg-[#f6f8fa] text-[#24292f]",
+    custom: "bg-[#07070e] text-[#f8f8f2]",
   };
 
+  // A user-built theme paints the shell directly from its saved palette.
+  const shellStyle = activeCustomTheme
+    ? ({
+        backgroundColor: activeCustomTheme.bgColor,
+        color: activeCustomTheme.textColor,
+        "--xak-accent": activeCustomTheme.accentColor,
+      } as React.CSSProperties)
+    : undefined;
+
   return (
-    <div className={cn("fixed inset-0 top-0 z-[200] flex flex-col overflow-hidden select-none font-sans transition-colors duration-300", themeClasses[theme] || themeClasses.dracula)}>
-      
+    <div
+      style={shellStyle}
+      className={cn("fixed inset-0 top-0 z-[200] flex flex-col overflow-hidden select-none font-sans transition-colors duration-300", themeClasses[theme] || themeClasses.dracula)}
+    >
       {/* IDE Header Controls */}
       <header className="h-14 border-b border-white/5 bg-[#090915]/95 backdrop-blur-xl px-6 flex items-center justify-between shadow-lg relative z-[60] shrink-0">
         <div className="flex items-center gap-6">
