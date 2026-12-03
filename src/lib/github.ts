@@ -1,15 +1,18 @@
 const GITHUB_API_BASE = process.env.GITHUB_API_BASE || "https://api.github.com";
-const TOKEN = process.env.GITHUB_TOKEN;
-
-if (!TOKEN) {
-  throw new Error("Missing GITHUB_TOKEN environment variable (server-only)");
-}
 
 async function ghFetch(path: string, opts: RequestInit = {}) {
+  // Read and validate secrets only when an API request is made. Throwing at
+  // module scope prevents Next.js from importing this module during build-time
+  // route analysis when deployment environment variables are not available.
+  const token = process.env.GITHUB_TOKEN;
+  if (!token) {
+    throw new Error("Missing GITHUB_TOKEN environment variable (server-only)");
+  }
+
   const res = await fetch(`${GITHUB_API_BASE}${path}`, {
     ...opts,
     headers: {
-      Authorization: `token ${TOKEN}`,
+      Authorization: `token ${token}`,
       Accept: "application/vnd.github+json",
       "X-GitHub-Api-Version": "2022-11-28",
       ...(opts.headers || {}),
