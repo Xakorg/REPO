@@ -1,9 +1,8 @@
 const GITHUB_API_BASE = process.env.GITHUB_API_BASE || "https://api.github.com";
 
 async function ghFetch(path: string, opts: RequestInit = {}) {
-  // Read and validate secrets only when an API request is made. Throwing at
-  // module scope prevents Next.js from importing this module during build-time
-  // route analysis when deployment environment variables are not available.
+  // Resolve the token when making the request so importing this module during
+  // Next.js build-time route analysis does not require deployment secrets.
   const token = process.env.GITHUB_TOKEN;
   if (!token) {
     throw new Error("Missing GITHUB_TOKEN environment variable (server-only)");
