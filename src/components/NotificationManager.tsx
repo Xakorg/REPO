@@ -33,7 +33,7 @@ export function NotificationManager() {
     try {
       const AudioContext = window.AudioContext || (window as any).webkitAudioContext;
       if (!AudioContext) return;
-      
+
       const ctx = new AudioContext();
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -57,9 +57,9 @@ export function NotificationManager() {
   };
 
   useEffect(() => {
-    // Wait for the first Firestore response before deciding whether a
-    // notification is new. `undefined` means the listener is still loading.
-    if (latestNotifs === undefined) {
+    // useCollection returns null before its Firestore snapshot arrives (and
+    // whenever the query is unavailable). Don't read .length until it has data.
+    if (latestNotifs == null) {
       return;
     }
 
@@ -79,7 +79,7 @@ export function NotificationManager() {
 
     if (latest.id !== lastNotifId) {
       setLastNotifId(latest.id);
-      
+
       // Play Sound
       playNotificationSound();
 
