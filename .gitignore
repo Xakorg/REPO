@@ -1,4 +1,4 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+﻿# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
 # dependencies
 /node_modules
@@ -58,3 +58,65 @@ Voltramax/**/build/
 Voltramax/**/build2/
 **/CMakeFiles/
 **/*_autogen/
+
+# IDEs & Editors
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.c9/
+*.launch
+.settings/
+*.sublime-workspace
+
+# Python (if used for scripts)
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# OS
+Thumbs.db
+*.pid
+*.seed
+
+# Temporary files
+*.tmp
+*.bak
+
+# Local development
+.env.local
+.env.*.local
+
+# Build outputs (if not already covered)
+dist/
+
+# Optional npm/yarn packages
+npm-shrinkwrap.json
+
+#apps
+src/app/admin
+
+#exe apps/electron/tauri
+desktop-build/
+desktop-out/
+dist-electron
+dist-electron-xak ai
+
+
+
+#other
+api/
+chat.md
+components.md
+.agents/
+.idx/
+.next/
+folder/
+app-analysis.json
+analyze-apps.js
+apphosting.yaml

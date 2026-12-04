@@ -110,6 +110,10 @@ export function middleware(req: NextRequest) {
   if (hostname === 'maps.xakteir.com' || hostname === 'www.maps.xakteir.com') {
     if (path === '/auth' || path.startsWith('/auth/')) return NextResponse.next();
 
+    if (!req.cookies.has('xak_session')) {
+      return NextResponse.redirect(new URL('/auth', req.url));
+    }
+
     if (path === '/') return NextResponse.redirect(new URL('/map', req.url));
     if (path.startsWith('/map')) return NextResponse.next();
     
@@ -195,7 +199,7 @@ export function middleware(req: NextRequest) {
     if (path.startsWith('/dev-centre')) return NextResponse.next(); // Already rewritten
     
     // Redirect dev-centre sub-routes
-    const devRoutes = ['/billing', '/compute', '/crashlytics', '/credentials', '/database', '/edge-config', '/emails', '/functions', '/git', '/monitoring', '/preview', '/sockets', '/storage', '/t'];
+    const devRoutes = ['/billing', '/compute', '/crashlytics', '/credentials', '/database', '/edge-config', '/emails', '/functions', '/git', '/monitoring', '/preview', '/sockets', '/storage', '/tests', '/settings', '/usage', '/analytics'];
     const _rootSegment2 = '/' + path.split('/')[1]; 
     if (devRoutes.includes(_rootSegment2)) {
       return NextResponse.rewrite(new URL(`/dev-centre${path}`, req.url));
@@ -303,6 +307,15 @@ export function middleware(req: NextRequest) {
     return NextResponse.redirect(`https://www.xakteir.com${path}`);
   }
 
+    // Handle Xakteir Labs via labs.xakteir.com
+  if (hostname === 'labs.xakteir.com' || hostname === 'www.labs.xakteir.com' || hostname.startsWith('labs.localhost')) {
+    if (path === '/') return NextResponse.rewrite(new URL('/labs', req.url));
+    if (path.startsWith('/labs')) return NextResponse.next();
+    
+    // If you go to a random path on the subdomain, kick to main site
+    return NextResponse.redirect(`https://www.xakteir.com${path}`);
+  }
+
   // 13.5 Handle MicroDimension standalone deployment via microdimension.xakteir.com
   if (hostname === 'microdimension.xakteir.com' || hostname === 'www.microdimension.xakteir.com' || hostname.startsWith('microdimension.localhost')) {
     if (path === '/') return NextResponse.rewrite(new URL('/microdimension', req.url));
@@ -391,6 +404,8 @@ export function middleware(req: NextRequest) {
 
     if (path === '/everyworld') return NextResponse.redirect('https://everyworld.xakteir.com');
     if (path.startsWith('/everyworld/')) return NextResponse.redirect(`https://everyworld.xakteir.com${path.replace('/everyworld', '')}`);
+    if (path === '/labs') return NextResponse.redirect('https://labs.xakteir.com');
+    if (path.startsWith('/labs/')) return NextResponse.redirect(`https://labs.xakteir.com${path.replace('/labs', '')}`);
 
     if (path === '/suite') return NextResponse.redirect('https://suite.xakteir.com');
     if (path.startsWith('/suite/')) return NextResponse.redirect(`https://suite.xakteir.com${path.replace('/suite', '')}`);
@@ -400,6 +415,50 @@ export function middleware(req: NextRequest) {
       if (path.startsWith(`/${app}/`)) return NextResponse.redirect(`https://${app}.suite.xakteir.com${path.replace(`/${app}`, '')}`);
     }
   }
+
+  //Handle Notes subdomain 
+  if (hostname === 'notes.xakteir.com' || hostname === 'www.notes.xakteir.com' || hostname.startsWith('notes.localhost')) {
+    if (path === '/') return NextResponse.rewrite(new URL('/notes', req.url));
+    if (path.startsWith('/notes')) return NextResponse.next();
+
+    // If you go to a random path on the subdomain, kick to main site
+    return NextResponse.redirect(`https://www.xakteir.com${path}`);
+  }
+
+  // Redirect /notes paths on main domain to the notes subdomain (only in production)
+  if (!isLocalhost && (hostname === 'xakteir.com' || hostname === 'www.xakteir.com') && path.startsWith('/notes')) {
+    return NextResponse.redirect(`https://notes.xakteir.com${path}`);
+  }
+
+  //  Handle About standalone deployment via about.xakteir.com
+  if (hostname === 'about.xakteir.com' || hostname === 'www.about.xakteir.com' || hostname.startsWith('about.localhost')) {
+    if (path === '/') return NextResponse.rewrite(new URL('/about', req.url));
+    if (path.startsWith('/about')) return NextResponse.next();
+
+    // If you go to a random path on the subdomain, kick to main site
+    return NextResponse.redirect(`https://www.xakteir.com${path}`);
+  }
+
+  // Redirect /about on main domain to about subdomain
+  if (!isLocalhost && (hostname === 'xakteir.com' || hostname === 'www.xakteir.com') && path.startsWith('/about')) {
+    return NextResponse.redirect(`https://about.xakteir.com${path}`);
+  }
+
+  // Handle Classroom Subdomain
+  if (hostname === 'classroom.xakteir.com' || hostname === 'www.classroom.xakteir.com' || hostname.startsWith('classroom.localhost')) {
+    if (path === '/') return NextResponse.rewrite(new URL('/classroom', req.url));
+    if (path.startsWith('/classroom')) return NextResponse.next();
+
+    // If you go to a random path on the subdomain, kick to main site
+    return NextResponse.redirect(`https://www.xakteir.com${path}`);
+  }
+
+  // Redirect /classroom on main domain to classroom subdomain
+  if (!isLocalhost && (hostname === 'xakteir.com' || hostname === 'www.xakteir.com') && path.startsWith('/classroom')) {
+    return NextResponse.redirect(`https://classroom.xakteir.com${path}`);
+  }
+
+
 
   // 15. Enforce Subdomain Isolation (Prevent direct path access from other domains)
   if (

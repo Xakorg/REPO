@@ -3,10 +3,58 @@
 import { GlitchLogo } from "@/components/ui/glitch-logo";
 import { useEffect, useState } from "react";
 
+const APP_HOSTNAMES: { [key: string]: string } = {
+  'labs': 'Labs',
+  'xakcode': 'Xakcode',
+  'chat': 'Chat',
+  'maps': 'Maps',
+  'dev': 'Dev Centre',
+  'drive': 'Drive',
+  'meet': 'Meet',
+  'account': 'Account',
+  'accounts': 'Accounts',
+  'voltra': 'Voltra',
+  'voltramax': 'VoltraMax',
+  'microdimension': 'MicroDimension',
+  'everyworld': 'Everyworld',
+  'weather': 'Weather',
+  'social': 'Social',
+  'knowledge': 'Knowledge',
+  'mail': 'Mail',
+  'games': 'Games',
+  'about': 'About',
+  'admin panel': 'Admin Panel',
+  'xak ai': 'Xak AI',
+  'authenticator': 'Authenticator',
+  'buddy': 'Buddy',
+  'calculator': 'Calculator'
+};
+
+function getAppNameFromHostname(hostname: string): string {
+  if (!hostname) return 'Xakteir';
+  
+  // Extract subdomain from hostname
+  const parts = hostname.replace('www.', '').split('.');
+  const subdomain = parts[0];
+  
+  // Special handling for subdomains with dots (e.g., store.voltra.xakteir.com)
+  if (hostname.includes('store.voltra')) return 'Voltra Store';
+  if (hostname.includes('play.voltra')) return 'Voltra Play';
+  
+  return APP_HOSTNAMES[subdomain] || 'Xakteir';
+}
+
 export default function Loading() {
   const [progress, setProgress] = useState(0);
+  const [appName, setAppName] = useState('Xakteir');
 
   useEffect(() => {
+    // Get hostname from window.location
+    if (typeof window !== 'undefined') {
+      const hostname = window.location.hostname;
+      setAppName(getAppNameFromHostname(hostname));
+    }
+
     // Optimized loading sequence for Xakteir Core
     setProgress(20);
     const timer = setInterval(() => {
@@ -42,13 +90,13 @@ export default function Loading() {
             <h2 className="text-4xl font-black italic text-white tracking-tighter uppercase leading-none">
               Xakteir
             </h2>
-            <p className="text-[10px] font-black uppercase tracking-[0.8em] text-primary/80 animate-pulse">Launching Xakteir</p>
+            <p className="text-[10px] font-black uppercase tracking-[0.8em] text-primary/80 animate-pulse">E N T E R I N G  {appName}</p>
           </div>
         </div>
       </div>
       
       <div className="absolute bottom-16 flex flex-col items-center opacity-30 gap-2">
-        <p className="text-[10px] font-black uppercase tracking-[0.6em] text-muted-foreground italic">X A K T E I R</p>
+        <p className="text-[10px] font-black uppercase tracking-[0.6em] text-muted-foreground italic">Xakteir</p>
         <div className="w-40 h-1 bg-gradient-to-r from-transparent via-primary/40 to-transparent rounded-full" />
       </div>
     </div>
