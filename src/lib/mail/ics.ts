@@ -143,8 +143,41 @@ export function parseIcsDate(value: string, params: Record<string, string>, fall
   }
 
   const utcMs = Date.UTC(year, month - 1, day, hour, minute, second);
-  const offsetMs = hasZulu ? 0 : -fallbackTzOffsetMinutes * 60000;
-  return { epochMs: utcMs + offsetMs, allDay: false, timezone: params.TZID ?? (hasZulu ? "UTC" : null) };
+  // `Z` is already UTC. Otherwise the wall-clock time belongs to the zone named
+  // by `TZID` — resolve it with Intl so 09:30 New York is not stored as 09:30
+  // UTC (which would render four hours early). Fall back to the caller's fixed
+  // offset only when no zone is named or the zone cannot be resolved.
+  const tzid = params.TZID ?? null;
+  let offsetMinutes = fallbackTzOffsetMinutes;
+  if (hasZulu) offsetMinutes = 0;
+  else if (tzid) offsetMinutes = tzOffsetMinutesFor(tzid, utcMs);
+  return { epochMs: utcMs - offsetMinutes * 60000, allDay: false, timezone: tzid ?? (hasZulu ? "UTC" : null) };
+}
+
+/**
+ * Minutes EAST of UTC for an IANA zone at a given instant, resolved via Intl
+ * (the app ships no tz database). `utcGuessMs` is the naive wall-clock time
+ * re-read as UTC; the only inaccuracy is within an hour of a DST transition.
+ */
+function tzOffsetMinutesFor(timeZone: string, utcGuessMs: number): number {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    }).formatToParts(new Date(utcGuessMs));
+    const num = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? "0");
+    const asIfUtc = Date.UTC(num("year"), num("month") - 1, num("day"), num("hour") % 24, num("minute"), num("second"));
+    return Math.round((asIfUtc - utcGuessMs) / 60000);
+  } catch {
+    // Unknown or numeric-suffix zone: behave as before and use the fallback.
+    return 0;
+  }
 }
 
 /** Parses an ISO-8601 DURATION (`P1DT2H30M`) into milliseconds. */
@@ -287,9 +320,19 @@ function buildVEvent(lines: string[], method: string | null): RawVEvent | null {
     }
   }
 
+  // RFC 5545 mandates a `mailto:` URI on ORGANIZER/ATTENDEE. `parseSingleAddress`
+  // keeps whatever is inside the angle brackets verbatim, so the prefix must be
+  // removed here — otherwise every real invite stores the literal string
+  // "mailto:alice@example.com" as the address, which then fails to match any
+  // contact and cannot be replied to.
+  const icalAddr = (raw: string): string => raw.trim().replace(/^mailto:/i, "");
   const organizerLine = find("ORGANIZER");
-  const organizer = organizerLine ? parseAddressList(`<${organizerLine.value}>`)[0] ?? null : null;
-  const attendees = findAll("ATTENDEE").map((l) => parseAddressList(`<${l.value}>`)[0]).filter((a): a is MailAddress => Boolean(a));
+  const organizer = organizerLine
+    ? parseAddressList(`<${icalAddr(organizerLine.value)}>`)[0] ?? null
+    : null;
+  const attendees = findAll("ATTENDEE")
+    .map((l) => parseAddressList(`<${icalAddr(l.value)}>`)[0])
+    .filter((a): a is MailAddress => Boolean(a));
   const sequenceLine = find("SEQUENCE");
 
   return {
@@ -323,6 +366,8 @@ interface ParsedRRule {
   count: number | null;
   until: number | null;
   byDay: number[];
+  /** BYDAY with any ordinal preserved, e.g. `2TU` → {nth:2,dow:2}, `-1FR` → {nth:-1,dow:5}. */
+  byDayNths: Array<{ nth: number | null; dow: number }>;
   byMonthDay: number[];
 }
 
@@ -341,12 +386,21 @@ function parseRRule(value: string): ParsedRRule | null {
     const parsed = parseIcsDate(untilRaw, /^\d{8}$/.test(untilRaw) ? { VALUE: "DATE" } : {});
     until = Number.isNaN(parsed.epochMs) ? null : parsed.epochMs;
   }
+  const byDayRaw = (parts.get("BYDAY") ?? "").split(",").map((d) => d.trim().toUpperCase()).filter(Boolean);
   return {
     freq: freq.toUpperCase(),
     interval: Number(parts.get("INTERVAL") ?? "1") || 1,
     count: parts.get("COUNT") ? Number(parts.get("COUNT")) : null,
     until,
-    byDay: (parts.get("BYDAY") ?? "").split(",").map((d) => WEEKDAY_CODES[d.trim().toUpperCase().slice(-2)]).filter((n) => n !== undefined),
+    byDay: byDayRaw.map((d) => WEEKDAY_CODES[d.slice(-2)]).filter((n) => n !== undefined),
+    byDayNths: byDayRaw
+      .map((d) => {
+        const m = /^([+-]?\d{1,2})?(SU|MO|TU|WE|TH|FR|SA)$/.exec(d);
+        if (!m) return null;
+        const nth = m[1] ? Number(m[1]) : null;
+        return nth !== null && nth === 0 ? null : { nth, dow: WEEKDAY_CODES[m[2]] };
+      })
+      .filter((x): x is { nth: number | null; dow: number } => x !== null),
     byMonthDay: (parts.get("BYMONTHDAY") ?? "").split(",").map(Number).filter((n) => Number.isFinite(n) && n !== 0),
   };
 }
@@ -393,11 +447,42 @@ export function expandRecurrence(
     }
   } else if (rule.freq === "MONTHLY") {
     for (let i = 1; out.length < maxOccurrences && (rule.count === null || out.length < rule.count); i += 1) {
-      const base = new Date(startDate);
+      const base = new Date(startDate.getTime());
       base.setUTCMonth(base.getUTCMonth() + i * rule.interval);
-      const next = rule.byMonthDay.length > 0
-        ? Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), rule.byMonthDay[0])
-        : base.getTime();
+      const y = base.getUTCFullYear();
+      const mo = base.getUTCMonth();
+      const daysInMonth = new Date(Date.UTC(y, mo + 1, 0)).getUTCDate();
+
+      let next: number;
+      if (rule.byMonthDay.length > 0) {
+        // BYMONTHDAY=31 in a 30-day month: clamp rather than rolling into next
+        // month, which would double-fire an occurrence there.
+        const dom = rule.byMonthDay[0] < 0 ? daysInMonth + rule.byMonthDay[0] + 1 : rule.byMonthDay[0];
+        next = Date.UTC(y, mo, Math.min(Math.max(dom, 1), daysInMonth), base.getUTCHours(), base.getUTCMinutes(), base.getUTCSeconds());
+      } else if (rule.byDayNths.length > 0) {
+        // BYDAY with an ordinal — `2TU` (2nd Tuesday), `-1FR` (last Friday),
+        // or a bare weekday meaning "every such weekday this month". Without
+        // this branch the ordinal is discarded and the event silently fires on
+        // DTSTART's day-of-month instead.
+        const matches: number[] = [];
+        for (let day = 1; day <= daysInMonth; day += 1) {
+          const dow = new Date(Date.UTC(y, mo, day)).getUTCDay();
+          if (rule.byDayNths.some((b) => b.dow === dow)) matches.push(day);
+        }
+        const wanted = matches.filter((day) => {
+          const dow = new Date(Date.UTC(y, mo, day)).getUTCDay();
+          return rule.byDayNths.some((b) => {
+            if (b.nth === null) return true;
+            const sameDow = matches.filter((d2) => new Date(Date.UTC(y, mo, d2)).getUTCDay() === b.dow);
+            const idx = sameDow.indexOf(day);
+            return b.nth > 0 ? idx === b.nth - 1 : idx === sameDow.length + b.nth;
+          });
+        });
+        if (wanted.length === 0) continue; // no qualifying day this month
+        next = Date.UTC(y, mo, wanted[0], base.getUTCHours(), base.getUTCMinutes(), base.getUTCSeconds());
+      } else {
+        next = base.getTime();
+      }
       if (rule.until !== null && next > rule.until) break;
       if (!exSet.has(next)) out.push(next);
     }

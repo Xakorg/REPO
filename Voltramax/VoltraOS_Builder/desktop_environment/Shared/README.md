@@ -91,10 +91,9 @@ Uninitialised → Guest | SignedIn | SigningIn | Expired | Error
 - **Guest** is a first-class identity, not a placeholder. A guest gets a stable
   local id (`localId`), real local storage, and a deterministic display name.
   Their data stays bound to `localId`, which is what lets an account be adopted
-  later without losing anything.
-- **Anonymous** is a real server account with no password. `createAnonymousAccount()`
-  is what makes "continue without signing in" genuinely sync instead of only
-  pretending to, while the uid survives `upgradeToPassword()` unchanged.
+  later without losing anything. There is deliberately **no anonymous server
+  account**: sign-in is either a real `signIn`/`signUp` session or a local
+  guest identity — nothing in between.
 - **SignedIn** always means a real token issued by a real endpoint. There is no
   path that sets this state without a server response.
 
@@ -104,7 +103,6 @@ Uninitialised → Guest | SignedIn | SigningIn | Expired | Error
 | --- | --- |
 | `signIn` | `POST v1/accounts:signInWithPassword` |
 | `signUp` | `POST v1/accounts:signUp` |
-| `createAnonymousAccount` | `POST v1/accounts:signUp` |
 | `adoptToken` | `POST v1/accounts:lookup` (real validation) |
 | `sendPasswordReset` | `POST v1/accounts:sendOobCode` |
 | `updateProfile` / `changePassword` / `upgradeToPassword` | `POST v1/accounts:update` |

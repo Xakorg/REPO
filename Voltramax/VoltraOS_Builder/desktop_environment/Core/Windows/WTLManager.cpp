@@ -3,6 +3,7 @@
 #include <QProcess>
 #include <QFile>
 #include <QThread>
+#include <QRandomGenerator>
 
 WTLManager::WTLManager(QObject *parent) : QObject(parent), m_wtlActive(true), m_lastExecutedApp("None") {
     logVerbose("BOOT", "Voltra Windows Translation Layer (WTL) V2.0 Initialized.");
@@ -87,7 +88,7 @@ void WTLManager::initializeVulkanPipeline() {
 void WTLManager::translateDirect3D12() {
     logVerbose("D3D_VULKAN", "Hooking D3D12CreateDevice...");
     for(int i = 0; i < 20; i++) {
-        QString hash = QString::number(qrand() % 9999999, 16).toUpper();
+        QString hash = QString::number(QRandomGenerator::global()->bounded(9999999), 16).toUpper();
         emit wtlShaderCompiled("D3D_SHADER_HASH_" + hash);
         QThread::msleep(15);
     }

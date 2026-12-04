@@ -393,6 +393,8 @@ export default function XakDrivePage() {
         multipart: true,
         handleUploadUrl: '/api/upload',
         clientPayload: user!.uid,
+        // The upload route verifies this before minting a write token.
+        headers: { Authorization: `Bearer ${await user!.getIdToken()}` },
         onUploadProgress: (progressEvent) => {
           setUploadProgress(progressEvent.percentage);
         }

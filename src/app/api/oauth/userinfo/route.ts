@@ -35,6 +35,14 @@ export async function GET(req: Request) {
 
     const userData = userDoc.data();
 
+    // Firestore stores `createdAt` as a Timestamp object, which JSON-serialises
+    // as {seconds, nanoseconds} — normalise it to the documented ISO string.
+    const createdAt = userData.createdAt;
+    const joinedAt =
+      createdAt && typeof createdAt.toDate === "function"
+        ? createdAt.toDate().toISOString()
+        : createdAt || new Date().toISOString();
+
     // 3. Return safe profile data (DO NOT return currencyBalance or private settings)
     const safeProfile = {
       id: tokenData.userId,
@@ -42,7 +50,7 @@ export async function GET(req: Request) {
       email: userData.email,
       avatar_url: userData.photoURL || `https://api.dicebear.com/7.x/avataaars/svg?seed=${tokenData.userId}`,
       role: userData.role || "user",
-      joinedAt: userData.createdAt || new Date().toISOString()
+      joinedAt
     };
 
     return NextResponse.json(safeProfile);

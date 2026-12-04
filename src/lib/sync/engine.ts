@@ -1067,7 +1067,11 @@ export class SyncEngine {
     for (const tomb of tombs) {
       // A tombstone is collectable only when every known device has passed it.
       const allAcked = tomb.ackedBy.length >= revisions.length;
-      if (allAcked && canGcTombstone(tomb.rev, revisions, TOMB_GC_GRACE_MS, now)) {
+      if (
+        allAcked &&
+        tomb.deletedAt > 0 &&
+        canGcTombstone(tomb.deletedAt, tomb.rev, revisions, TOMB_GC_GRACE_MS, now)
+      ) {
         collected.push(tomb.key);
       }
     }

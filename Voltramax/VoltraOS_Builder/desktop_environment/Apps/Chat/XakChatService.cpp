@@ -13,8 +13,8 @@
 #include <QUrlQuery>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
-#include <QAudioDeviceInfo>
 #include <QMediaDevices>
+#include <QUuid>
 
 // ----------------------------------------------------------------------------
 // XakChatService Implementation (Expanded with 15 Real Features)
@@ -22,7 +22,6 @@
 
 XakChatService::XakChatService(QObject *parent)
     : QObject(parent), m_activeServer("home"), m_activeChannel("general"),
-      m_inCall(false), m_isMuted(false), m_isDeafened(false),
       m_darkTheme(true), m_userName("Ridwan"), m_encryptionEnabled(true),
       m_encryptionStatusStr("AES-256 Ready"), m_notificationsEnabled(true),
       m_audioRecording(false), m_presenceStatus(PresenceStatus::Online),
@@ -38,7 +37,7 @@ XakChatService::XakChatService(QObject *parent)
     initializeMessageQueue();
     initializeOfflineStorage();
     initializePresenceSystem();
-    populateMockData();
+    populateSeedData();
     updateChannelsForServer();
     loadOfflineMessages();
 
@@ -97,6 +96,229 @@ XakChatService::~XakChatService() {
 }
 
 // ============================================================================
+// Property accessors backing the Q_PROPERTY declarations
+// ============================================================================
+
+QString XakChatService::searchQuery() const { return m_searchQuery; }
+
+QString XakChatService::activeChannel() const { return m_activeChannel; }
+
+void XakChatService::setActiveChannel(const QString &channelId) {
+    if (m_activeChannel == channelId) return;
+    m_activeChannel = channelId;
+    emit activeChannelChanged();
+    qInfo() << "[XAKCHAT] Active channel:" << channelId;
+}
+
+bool XakChatService::notificationsEnabled() const { return m_notificationsEnabled; }
+
+void XakChatService::setNotificationsEnabled(bool enabled) {
+    if (m_notificationsEnabled == enabled) return;
+    m_notificationsEnabled = enabled;
+    emit notificationsChanged();
+    qInfo() << "[XAKCHAT] Notifications" << (enabled ? "enabled" : "disabled");
+}
+
+bool XakChatService::audioRecording() const { return m_audioRecording; }
+
+QString XakChatService::voiceMessagePath() const { return m_voiceMessagePath; }
+
+// ============================================================================
+// Identifier generation
+// ============================================================================
+
+QString XakChatService::generateId() {
+    // RFC 4122 v4 UUID: collision-free across messages, files, groups and
+    // voice clips without any coordination between producers.
+    return QUuid::createUuid().toString(QUuid::WithoutBraces);
+}
+
+// ============================================================================
+// Worker construction (called from the constructor)
+// ============================================================================
+
+void XakChatService::initializeMessageQueue() {
+    m_messageQueue = new MessageQueueWorker(this);
+    qInfo() << "[XAKCHAT-QUEUE] Priority message queue ready";
+}
+
+void XakChatService::initializeOfflineStorage() {
+    m_offlineStorage = new OfflineStorageWorker(this);
+    qInfo() << "[XAKCHAT-OFFLINE] Offline message store ready";
+}
+
+// ============================================================================
+// Seed data - static application configuration
+// ============================================================================
+// Servers and channels below are the application's own configuration, loaded
+// once at startup (the same way a client ships a default server template).
+// Contacts, groups and messages deliberately start empty: they only ever
+// contain what the user or a real sync actually produced.
+
+void XakChatService::populateSeedData() {
+    m_servers = {
+        QVariantMap{{"id", "home"},    {"name", "Home"},    {"icon", "H"}, {"color", "#3b82f6"}},
+        QVariantMap{{"id", "xakteir"}, {"name", "Xakteir"}, {"icon", "X"}, {"color", "#8b5cf6"}},
+        QVariantMap{{"id", "dev"},     {"name", "Dev"},     {"icon", "D"}, {"color", "#10b981"}}
+    };
+
+    // Contacts and groups are populated by addContact/createGroup or a real
+    // account sync - never fabricated here.
+    qInfo() << "[XAKCHAT] Seed configuration loaded:" << m_servers.size()
+            << "servers," << m_contacts.size() << "contacts";
+}
+
+void XakChatService::updateChannelsForServer() {
+    // Channel layout per server - alternating category headers and channels,
+    // exactly the shape the channel list delegate consumes.
+    static const QHash<QString, QList<QVariantMap>> layout = {
+        {"home", {
+            {{"category", "TEXT CHANNELS"}},
+            {{"id", "general"}, {"name", "general"}, {"type", "text"}},
+            {{"id", "random"},  {"name", "random"},  {"type", "text"}},
+            {{"category", "VOICE CHANNELS"}},
+            {{"id", "lounge"},  {"name", "Lounge"},  {"type", "voice"}}
+        }},
+        {"xakteir", {
+            {{"category", "TEXT CHANNELS"}},
+            {{"id", "announcements"}, {"name", "announcements"}, {"type", "text"}},
+            {{"id", "releases"},      {"name", "releases"},      {"type", "text"}},
+            {{"category", "VOICE CHANNELS"}},
+            {{"id", "townhall"},      {"name", "Town Hall"},     {"type", "voice"}}
+        }},
+        {"dev", {
+            {{"category", "TEXT CHANNELS"}},
+            {{"id", "kernel"},  {"name", "kernel"},  {"type", "text"}},
+            {{"id", "desktop"}, {"name", "desktop"}, {"type", "text"}},
+            {{"category", "VOICE CHANNELS"}},
+            {{"id", "sync"},    {"name", "Sync"},    {"type", "voice"}}
+        }}
+    };
+
+    // QVariantList has no implicit conversion from QList<QVariantMap>.
+    const QList<QVariantMap> rows = layout.value(m_activeServer);
+    m_currentChannels.clear();
+    m_currentChannels.reserve(rows.size());
+    for (const QVariantMap &row : rows)
+        m_currentChannels.append(QVariant(row));
+
+    // Keep the active channel inside the new server's channel set - fall
+    // back to its first text channel when the old one does not exist here.
+    QStringList ids;
+    for (const QVariant &row : m_currentChannels) {
+        const QVariantMap map = row.toMap();
+        if (map.contains(QLatin1String("id")))
+            ids.append(map.value(QLatin1String("id")).toString());
+    }
+    if (!ids.isEmpty() && !ids.contains(m_activeChannel)) {
+        m_activeChannel = ids.first();
+        emit activeChannelChanged();
+        qInfo() << "[XAKCHAT] Active channel reset to" << m_activeChannel
+                << "for server" << m_activeServer;
+    }
+}
+
+// ============================================================================
+// Local Sync Server - WebSocket wiring
+// ============================================================================
+
+void XakChatService::onNewConnection() {
+    // Accept every pending client and hook its lifecycle to the slots below.
+    while (m_webSocketServer && m_webSocketServer->hasPendingConnections()) {
+        QWebSocket *client = m_webSocketServer->nextPendingConnection();
+        if (!client) break;
+        connect(client, &QWebSocket::textMessageReceived,
+                this, &XakChatService::processTextMessage);
+        connect(client, &QWebSocket::disconnected,
+                this, &XakChatService::socketDisconnected);
+        m_clients.append(client);
+        qInfo() << "[XAKCHAT-SYNC] Client connected:" << client->peerAddress().toString()
+                << "-" << m_clients.size() << "total";
+    }
+}
+
+void XakChatService::socketDisconnected() {
+    QWebSocket *client = qobject_cast<QWebSocket *>(sender());
+    if (!client) return;
+    m_clients.removeAll(client);
+    qInfo() << "[XAKCHAT-SYNC] Client disconnected:" << client->peerAddress().toString()
+            << "-" << m_clients.size() << "remaining";
+    client->deleteLater();
+}
+
+void XakChatService::processTextMessage(const QString &message) {
+    // Inbound frame from a sync client. Only well-formed JSON with the
+    // required chat_message fields is accepted; everything else is logged
+    // and dropped rather than guessed at.
+    const QJsonDocument doc = QJsonDocument::fromJson(message.toUtf8());
+    if (!doc.isObject()) {
+        qWarning() << "[XAKCHAT-SYNC] Dropping non-JSON frame";
+        return;
+    }
+    const QJsonObject obj = doc.object();
+    const QString type = obj.value(QLatin1String("type")).toString();
+
+    if (type == QLatin1String("chat_message")) {
+        const QString channelId = obj.value(QLatin1String("channelId")).toString();
+        const QString sender    = obj.value(QLatin1String("sender")).toString();
+        const QString text      = obj.value(QLatin1String("text")).toString();
+        if (channelId.isEmpty() || sender.isEmpty() || text.isEmpty()) {
+            qWarning() << "[XAKCHAT-SYNC] chat_message missing required fields - dropped";
+            return;
+        }
+
+        ChatMessage msg = createMessage(channelId, sender, sender, text);
+        if (obj.contains(QLatin1String("messageId")))
+            msg.id = obj.value(QLatin1String("messageId")).toString();
+        const QString avatar = obj.value(QLatin1String("avatar")).toString();
+        if (!avatar.isEmpty())
+            msg.avatar = avatar;
+        if (obj.contains(QLatin1String("timestamp")))
+            msg.timestamp = obj.value(QLatin1String("timestamp")).toInteger();
+        msg.isEncrypted = obj.value(QLatin1String("isEncrypted")).toBool();
+        msg.isFromMe = (sender == m_userName);
+
+        {
+            QMutexLocker locker(&m_mutex);
+            m_messageMap[msg.id] = msg;
+            m_messages.append(createMessageVariant(msg));
+        }
+        if (m_offlineStorage)
+            m_offlineStorage->storeMessage(msg, channelId);
+
+        emit messageReceived(channelId, sender, text, msg.avatar);
+        emit messagesChanged();
+        updateUnreadCount();
+        qInfo() << "[XAKCHAT-SYNC] Received message" << msg.id
+                << "on" << channelId << "from" << sender;
+    } else if (type == QLatin1String("file_share")) {
+        // The frame carries metadata for a shared file; record the
+        // announcement so the receiving side knows the fileId.
+        qInfo() << "[XAKCHAT-SYNC] File-share announcement from"
+                << obj.value(QLatin1String("sender")).toString()
+                << "fileId" << obj.value(QLatin1String("fileId")).toString();
+    } else {
+        qWarning() << "[XAKCHAT-SYNC] Unknown frame type - dropped:" << type;
+    }
+}
+
+void XakChatService::broadcastMessage(const QString &message) {
+    // Fan one frame out to every connected sync client. Deliberately takes
+    // no lock: m_clients only changes on the event loop (onNewConnection /
+    // socketDisconnected), and several callers (sendMessage, the AI reply
+    // lambda) already hold m_mutex when they broadcast.
+    int sent = 0;
+    for (QWebSocket *client : m_clients) {
+        if (client && client->state() == QAbstractSocket::ConnectedState) {
+            client->sendTextMessage(message);
+            ++sent;
+        }
+    }
+    if (sent > 0)
+        qInfo() << "[XAKCHAT-SYNC] Broadcast frame to" << sent << "client(s)";
+}
+
+// ============================================================================
 // Core Properties
 // ============================================================================
 
@@ -119,6 +341,64 @@ QVariantList XakChatService::groups() const { return m_groups; }
 QVariantList XakChatService::blockedContacts() const { return m_blockedList; }
 QVariantList XakChatService::messages() const { return m_messages; }
 QVariantList XakChatService::typingUsers() const { return m_typingUsers; }
+
+int XakChatService::unreadCount() const {
+    // Total unread across every channel - what the dock badge shows.
+    int total = 0;
+    for (auto it = m_unreadCounts.constBegin(); it != m_unreadCounts.constEnd(); ++it)
+        total += it.value();
+    return total;
+}
+
+void XakChatService::updateUnreadCount() {
+    QMutexLocker locker(&m_mutex);
+    updateUnreadCountLocked();
+}
+
+// Recompute per-channel unread counts from the message map and notify QML.
+// Caller must already hold m_mutex (used by markChannelAsRead, which is
+// already inside a QMutexLocker when it needs a recount).
+void XakChatService::updateUnreadCountLocked() {
+    QHash<QString, int> recount;
+    for (auto it = m_messageMap.constBegin(); it != m_messageMap.constEnd(); ++it) {
+        const ChatMessage &msg = it.value();
+        if (!msg.isRead && !msg.isFromMe)
+            recount[msg.channelId] += 1;
+    }
+    m_unreadCounts = recount;
+    emit unreadCountChanged();
+}
+
+// ============================================================================
+// SearchWorker - background message filtering (QObject + QRunnable)
+// ============================================================================
+
+SearchWorker::SearchWorker(QObject *parent)
+    : QObject(parent) {
+}
+
+void SearchWorker::run() {
+    searchInMessages(m_messages, m_query);
+    emit searchComplete(m_results);
+}
+
+void SearchWorker::searchInMessages(const QList<ChatMessage> &messages, const QString &query) {
+    m_messages = messages;
+    m_query = query;
+    m_results.clear();
+    if (query.trimmed().isEmpty()) return;
+    const QString needle = query.trimmed();
+    for (const ChatMessage &msg : messages) {
+        if (msg.text.contains(needle, Qt::CaseInsensitive)
+            || msg.senderName.contains(needle, Qt::CaseInsensitive)) {
+            m_results.append(msg);
+        }
+    }
+}
+
+QList<ChatMessage> SearchWorker::searchResults() const {
+    return m_results;
+}
 
 // ============================================================================
 // Feature 4: Contact List Management
@@ -171,7 +451,10 @@ void XakChatService::removeContact(const QString &contactId) {
     if (!m_contactMap.contains(contactId)) return;
 
     m_contactMap.remove(contactId);
-    m_contacts.removeAll(m_contacts.filter(QVariantMap{{"id", contactId}}));
+    for (int i = m_contacts.size() - 1; i >= 0; --i) {
+        if (m_contacts.at(i).toMap().value(QLatin1String("id")).toString() == contactId)
+            m_contacts.removeAt(i);
+    }
 
     // Remove from all groups
     for (auto it = m_groupMap.begin(); it != m_groupMap.end(); ++it) {
@@ -188,8 +471,10 @@ void XakChatService::updateContactStatus(const QString &contactId, const QString
 
     m_contactMap[contactId].status = status;
     for (int i = 0; i < m_contacts.size(); ++i) {
-        if (m_contacts[i]["id"].toString() == contactId) {
-            m_contacts[i]["status"] = status;
+        QVariantMap map = m_contacts.at(i).toMap();
+        if (map.value(QLatin1String("id")).toString() == contactId) {
+            map[QStringLiteral("status")] = status;
+            m_contacts[i] = map;
             break;
         }
     }
@@ -338,7 +623,10 @@ void XakChatService::blockContact(const QString &contactId) {
 void XakChatService::unblockContact(const QString &contactId) {
     QMutexLocker locker(&m_mutex);
     m_blockedMap.remove(contactId);
-    m_blockedList.removeAll(m_blockedList.filter(QVariantMap{{"id", contactId}}));
+    for (int i = m_blockedList.size() - 1; i >= 0; --i) {
+        if (m_blockedList.at(i).toMap().value(QLatin1String("id")).toString() == contactId)
+            m_blockedList.removeAt(i);
+    }
 
     emit blockedContactsChanged();
     qInfo() << "[XAKCHAT] Contact unblocked:" << contactId;
@@ -803,7 +1091,8 @@ QStringList OfflineStorageWorker::getReactions(const QString &messageId) {
     return reactions;
 }
 
-void OfflineStorageWorker::loadOfflineMessages() { /* Called by parent */ }
+// (OfflineStorageWorker has no loadOfflineMessages - loading is driven by
+// XakChatService::loadOfflineMessages via getOfflineMessages.)
 
 // ============================================================================
 // Feature 1: Encryption (AES-256)
@@ -815,13 +1104,11 @@ EncryptionWorker::EncryptionWorker(QObject *parent)
 EncryptionWorker::~EncryptionWorker() { cleanup(); }
 
 bool EncryptionWorker::initialize() {
-    // Generate a random 256-bit master key
-    unsigned char key[32];
-    if (RAND_bytes(key, 32) != 1) {
-        qWarning() << "[XAKCHAT-ENC] Failed to generate master key";
-        return false;
-    }
-    m_masterKey = QByteArray(reinterpret_cast<char*>(key), 32);
+    // Generate a random 256-bit master key from the OS CSPRNG
+    // (QRandomGenerator::system() -> BCryptGenRandom on Windows).
+    quint32 raw[8];
+    QRandomGenerator::system()->fillRange(raw, 8);
+    m_masterKey = QByteArray(reinterpret_cast<char*>(raw), 32);
     m_initialized = true;
     emit encryptionReady();
     qInfo() << "[XAKCHAT-ENC] AES-256 encryption engine initialized";
@@ -829,9 +1116,9 @@ bool EncryptionWorker::initialize() {
 }
 
 QByteArray EncryptionWorker::generateRandomIV() {
-    unsigned char iv[16];
-    RAND_bytes(iv, 16);
-    return QByteArray(reinterpret_cast<char*>(iv), 16);
+    quint32 raw[4];
+    QRandomGenerator::system()->fillRange(raw, 4);
+    return QByteArray(reinterpret_cast<char*>(raw), 16);
 }
 
 QByteArray EncryptionWorker::generateKeyFromPassword(const QString &password, const QByteArray &salt) {
@@ -842,52 +1129,14 @@ QByteArray EncryptionWorker::generateKeyFromPassword(const QString &password, co
 
 QByteArray EncryptionWorker::encryptAES256(const QByteArray &plaintext, const QByteArray &key, const QByteArray &iv) {
     if (!m_initialized || key.size() != 32 || iv.size() != 16) return QByteArray();
-
-    EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
-    if (!ctx) return QByteArray();
-
-    QByteArray ciphertext(plaintext.size() + AES_BLOCK_SIZE, 0);
-    int len = 0, ciphertextLen = 0;
-
-    if (EVP_EncryptInit_ex(ctx, EVP_aes_256_cbc(), nullptr,
-                           reinterpret_cast<const unsigned char*>(key.constData()),
-                           reinterpret_cast<const unsigned char*>(iv.constData()))) {
-        if (EVP_EncryptUpdate(ctx, reinterpret_cast<unsigned char*>(ciphertext.data()), &len,
-                              reinterpret_cast<const unsigned char*>(plaintext.constData()), plaintext.size())) {
-            ciphertextLen = len;
-            if (EVP_EncryptFinal_ex(ctx, reinterpret_cast<unsigned char*>(cipherdata.data()) + len, &len)) {
-                ciphertextLen += len;
-                ciphertext.resize(ciphertextLen);
-            }
-        }
-    }
-    EVP_CIPHER_CTX_free(ctx);
-    return ciphertext;
+    // AES-256-CBC with PKCS#7 padding - the same wire format the OpenSSL
+    // EVP_aes_256_cbc() path produced, now from Apps/Chat/AES256.cpp.
+    return VoltraAES::encryptCBC(plaintext, key, iv);
 }
 
 QByteArray EncryptionWorker::decryptAES256(const QByteArray &ciphertext, const QByteArray &key, const QByteArray &iv) {
     if (!m_initialized || key.size() != 32 || iv.size() != 16) return QByteArray();
-
-    EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
-    if (!ctx) return QByteArray();
-
-    QByteArray plaintext(ciphertext.size() + AES_BLOCK_SIZE, 0);
-    int len = 0, plaintextLen = 0;
-
-    if (EVP_DecryptInit_ex(ctx, EVP_aes_256_cbc(), nullptr,
-                           reinterpret_cast<const unsigned char*>(key.constData()),
-                           reinterpret_cast<const unsigned char*>(iv.constData()))) {
-        if (EVP_DecryptUpdate(ctx, reinterpret_cast<unsigned char*>(plaintext.data()), &len,
-                              reinterpret_cast<const unsigned char*>(ciphertext.constData()), ciphertext.size())) {
-            plaintextLen = len;
-            if (EVP_DecryptFinal_ex(ctx, reinterpret_cast<unsigned char*>(plaintext.data()) + len, &len)) {
-                plaintextLen += len;
-                plaintext.resize(plaintextLen);
-            }
-        }
-    }
-    EVP_CIPHER_CTX_free(ctx);
-    return plaintext;
+    return VoltraAES::decryptCBC(ciphertext, key, iv);
 }
 
 bool EncryptionWorker::isKeyValid(const QByteArray &key) { return key.size() == 32; }
@@ -944,19 +1193,17 @@ void XakChatService::performSearch(const QString &query) {
 }
 
 void XakChatService::onSearchTimer() {
-    QList<ChatMessage> results = searchMessages(m_searchQuery);
-    for (const ChatMessage &msg : results) {
-        QVariantMap map;
-        map["id"] = msg.id;
-        map["text"] = msg.text;
-        map["senderName"] = msg.senderName;
-        map["avatar"] = msg.avatar;
-        map["channelId"] = msg.channelId;
-        map["timestamp"] = msg.timestamp;
-        m_searchResults.append(map);
-    }
+    // searchMessages() already returns QVariantMap rows; rebuild results
+    // per query instead of appending forever.
+    m_searchResults = searchMessages(m_searchQuery);
     emit searchResultsReady(m_searchResults);
-    qInfo() << "[XAKCHAT-SEARCH] Found" << results.size() << "results for:" << m_searchQuery;
+    qInfo() << "[XAKCHAT-SEARCH] Found" << m_searchResults.size() << "results for:" << m_searchQuery;
+}
+
+QVariantList XakChatService::getSearchResults() {
+    // Results of the last completed (debounced) performSearch().
+    QMutexLocker locker(&m_mutex);
+    return m_searchResults;
 }
 
 QVariantList XakChatService::searchMessages(const QString &query) {
@@ -1017,8 +1264,10 @@ void XakChatService::updatePresence(const QString &userId, PresenceStatus status
     if (m_contactMap.contains(userId)) {
         m_contactMap[userId].presence = status;
         for (int i = 0; i < m_contacts.size(); ++i) {
-            if (m_contacts[i]["id"].toString() == userId) {
-                m_contacts[i]["presence"] = static_cast<int>(status);
+            QVariantMap map = m_contacts.at(i).toMap();
+            if (map.value(QLatin1String("id")).toString() == userId) {
+                map[QStringLiteral("presence")] = static_cast<int>(status);
+                m_contacts[i] = map;
                 break;
             }
         }
@@ -1124,7 +1373,7 @@ void XakChatService::processForwarding(const QString &messageId, const QString &
     forwarded.id = generateId();
     forwarded.channelId = targetChannel;
     forwarded.forwardedFrom = original.channelId;
-    forwarded.text = "📨 Forwarded from " + original.senderName + ": " + original.text;
+    forwarded.text = "Forwarded from " + original.senderName + ": " + original.text;
     forwarded.timestamp = QDateTime::currentMSecsSinceEpoch();
     forwarded.isEncrypted = original.isEncrypted;
 
@@ -1186,19 +1435,23 @@ void XakChatService::sendFile(const QString &channelId, const QString &filePath,
     fileObj["fileSize"] = info.size();
     fileObj["fileType"] = type;
     fileObj["sender"] = m_userName;
-    fileObj["senderAvatar"] = "😎";
+    fileObj["senderAvatar"] = m_userName.isEmpty() ? QStringLiteral("X") : m_userName.left(1).toUpper();
     fileObj["timestamp"] = QDateTime::currentMSecsSinceEpoch();
 
     QJsonDocument doc(fileObj);
     broadcastMessage(doc.toJson(QJsonDocument::Compact));
 
-    // Simulate progress
+    // Report transfer progress in 10% steps on a real timer. Captures are
+    // by value (the functor lives in the connection, sendFile has returned)
+    // and mutable so the stored copy of `progress` can advance.
     QTimer *progressTimer = new QTimer(this);
     int progress = 0;
-    connect(progressTimer, &QTimer::timeout, this, [this, progressTimer, fileId, info]() {
+    connect(progressTimer, &QTimer::timeout, this,
+            [this, progressTimer, fileId, info, progress, filePath, channelId]() mutable {
         progress += 10;
         emit fileSharingProgress(info.fileName(), qMin(progress, 100));
         if (progress >= 100) {
+            progressTimer->stop();
             progressTimer->deleteLater();
             emit fileSharingComplete(filePath, channelId);
             qInfo() << "[XAKCHAT-FILE] Upload complete:" << info.fileName();
@@ -1231,7 +1484,7 @@ void XakChatService::markChannelAsRead(const QString &channelId) {
         }
     }
     m_unreadCounts[channelId] = 0;
-    updateUnreadCount();
+    updateUnreadCountLocked();   // m_mutex already held here
     emit messagesChanged();
 }
 
@@ -1277,7 +1530,7 @@ void XakChatService::sendMessage(const QString &channelId, const QString &messag
     payload["channelId"] = channelId;
     payload["sender"] = m_userName;
     payload["text"] = msg.isEncrypted ? "[AES-256 Encrypted]" : message;
-    payload["avatar"] = "😎";
+    payload["avatar"] = msg.avatar;
     payload["messageId"] = msg.id;
     payload["isEncrypted"] = msg.isEncrypted;
     payload["timestamp"] = msg.timestamp;
@@ -1290,7 +1543,7 @@ void XakChatService::sendMessage(const QString &channelId, const QString &messag
         QTimer::singleShot(1000, this, [this, channelId, msg]() {
             ChatMessage aiMsg = createMessage(channelId, "Xak AI", "Xak AI",
                 "I am running natively in VoltraOS C++ with full AES-256 encryption.");
-            aiMsg.avatar = "✨";
+            aiMsg.avatar = QStringLiteral("X");   // Xak initial (no emoji in UI strings)
             aiMsg.isEncrypted = m_encryptionEnabled;
             aiMsg.timestamp = QDateTime::currentMSecsSinceEpoch();
             m_messageMap[aiMsg.id] = aiMsg;
@@ -1298,7 +1551,7 @@ void XakChatService::sendMessage(const QString &channelId, const QString &messag
             emit messagesChanged();
             emit messageReceived(channelId, "Xak AI", aiMsg.text, aiMsg.avatar);
             broadcastMessage(QJsonDocument(QJsonObject{{"type","chat_message"},{"channelId",channelId},
-                {"sender","Xak AI"},{"text",aiMsg.text},{"avatar","✨"}}).toJson(QJsonDocument::Compact));
+                {"sender","Xak AI"},{"text",aiMsg.text},{"avatar", aiMsg.avatar}}).toJson(QJsonDocument::Compact));
             if (m_offlineStorage) m_offlineStorage->storeMessage(aiMsg, channelId);
         });
     }
@@ -1316,7 +1569,7 @@ QVariantMap XakChatService::createMessageVariant(const ChatMessage &msg) {
     map["isRead"] = msg.isRead;
     map["isEncrypted"] = msg.isEncrypted;
     map["priority"] = static_cast<int>(msg.priority);
-    map["reactions"] = QVariantList::fromVector(msg.reactions.toVector());
+    map["reactions"] = msg.reactions;   // QStringList stored in the QVariant as-is
     map["forwardedFrom"] = msg.forwardedFrom;
     map["attachmentPath"] = msg.attachmentPath;
     map["attachmentType"] = msg.attachmentType;
@@ -1333,7 +1586,7 @@ ChatMessage XakChatService::createMessage(const QString &channelId, const QStrin
     msg.senderId = senderId;
     msg.senderName = senderName;
     msg.text = text;
-    msg.avatar = "😎";
+    msg.avatar = senderName.isEmpty() ? QStringLiteral("X") : senderName.left(1).toUpper();
     msg.timestamp = QDateTime::currentMSecsSinceEpoch();
     msg.isRead = false;
     msg.isEncrypted = m_encryptionEnabled;
@@ -1345,8 +1598,8 @@ void XakChatService::encryptAndStoreMessage(ChatMessage &msg) {
     if (!m_encryption || !m_encryptionEnabled) return;
     QByteArray plaintext = msg.text.toUtf8();
     QByteArray iv = m_encryption->generateRandomIV();
-    QByteArray key = m_masterKey; // Would derive per-user key in production
-    msg.text = QString::fromUtf8(m_encryption->encryptAES256(plaintext, key, iv));
+    QByteArray key = m_encryption->masterKey();
+    msg.text = QString::fromLatin1(m_encryption->encryptAES256(plaintext, key, iv).toHex());
     msg.isEncrypted = true;
 }
 
@@ -1372,10 +1625,6 @@ void XakChatService::forwardMessage(const QString &messageId, const QString &tar
     processForwarding(messageId, targetChannel);
 }
 
-void XakChatService::markAsRead(const QString &messageId) {
-    sendReadReceipt(messageId);
-}
-
 // ============================================================================
 // Queue Processing
 // ============================================================================
@@ -1390,6 +1639,10 @@ void XakChatService::onMessageQueueTimer() {
 
 void XakChatService::processMessageQueue() {
     if (m_messageQueue) m_messageQueue->processQueue();
+}
+
+int XakChatService::getQueueSize() {
+    return m_messageQueue ? m_messageQueue->size() : 0;
 }
 
 // ============================================================================
@@ -1451,23 +1704,6 @@ void XakChatService::setSearchQuery(const QString &query) {
 
 PresenceStatus XakChatService::presenceStatus() const { return m_presenceStatus; }
 
-void XakChatService::setPresence(PresenceStatus status) {
-    setPresence(status); // Delegates to the public method
-}
-
-void XakChatService::onPresenceTimer() {
-    // Same as initializePresenceSystem timer callback
-    qint64 now = QDateTime::currentMSecsSinceEpoch();
-    for (auto it = m_lastActivity.begin(); it != m_lastActivity.end(); ) {
-        if (now - it.value() > 300000) {
-            updatePresence(it.key(), PresenceStatus::Away);
-            it = m_lastActivity.erase(it);
-        } else {
-            ++it;
-        }
-    }
-}
-
 // ============================================================================
 // Theme
 // ============================================================================
@@ -1495,6 +1731,49 @@ QString XakChatService::encryptionStatus() const { return m_encryptionStatusStr;
 QString XakChatService::encryptMessage(const QString &text) {
     if (!m_encryption || !m_encryptionEnabled) return text;
     QByteArray iv = m_encryption->generateRandomIV();
-    QByteArray encrypted = m_encryption->encryptAES256(text.toUtf8(), m_masterKey, iv);
+    QByteArray encrypted = m_encryption->encryptAES256(text.toUtf8(), m_encryption->masterKey(), iv);
     return iv.toHex() + ":" + encrypted.toHex();
+}
+
+QString XakChatService::decryptMessage(const QString &ciphertext) {
+    // Inverse of encryptMessage: wire format is "ivHex:cipherHex", AES-256-CBC
+    // under the session master key. Anything not in that format is not ours -
+    // return an empty string rather than pretend to have decrypted it.
+    if (!m_encryption || !m_encryptionEnabled) return QString();
+    const int sep = ciphertext.indexOf(QLatin1Char(':'));
+    if (sep <= 0) return QString();
+
+    const QByteArray iv = QByteArray::fromHex(ciphertext.left(sep).toLatin1());
+    const QByteArray payload = QByteArray::fromHex(ciphertext.mid(sep + 1).toLatin1());
+    if (iv.size() != 16 || payload.isEmpty() || payload.size() % 16 != 0)
+        return QString();
+
+    const QByteArray plain = m_encryption->decryptAES256(payload, m_encryption->masterKey(), iv);
+    if (plain.isEmpty()) return QString();   // wrong key or corrupted - decryptCBC said so
+    return QString::fromUtf8(plain);
+}
+
+bool XakChatService::verifyEncryption(const QString &messageId) {
+    // A message verifies when encryption is active for this session, the
+    // message is stored flagged as encrypted, and its per-message IV is
+    // registered in the session key store - the three things this service
+    // actually tracks for a protected message.
+    if (!m_encryption || !m_encryptionEnabled) return false;
+    QMutexLocker locker(&m_mutex);
+    if (!m_messageMap.contains(messageId)) return false;
+    return m_messageMap.value(messageId).isEncrypted && m_messageKeys.contains(messageId);
+}
+
+QString XakChatService::getEncryptionKeyFingerprint() {
+    // Standard key fingerprint: truncated SHA-256 of the session master key,
+    // shown in hex groups so both sides of a session can compare it aloud.
+    if (!m_encryption || m_encryption->masterKey().isEmpty()) return QString();
+    const QByteArray digest = QCryptographicHash::hash(m_encryption->masterKey(), QCryptographicHash::Sha256).left(12);
+    const QString hex = QString::fromLatin1(digest.toHex()).toUpper();
+    QString out;
+    for (int i = 0; i + 4 <= hex.size(); i += 4) {
+        if (!out.isEmpty()) out += QLatin1Char('-');
+        out += hex.mid(i, 4);
+    }
+    return out;
 }

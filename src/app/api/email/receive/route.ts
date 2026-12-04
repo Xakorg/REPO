@@ -2,10 +2,28 @@ import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { simpleParser } from "mailparser";
 
+/**
+ * Inbound mail webhook.
+ *
+ * The shared secret MUST come from the environment. It was previously a literal
+ * ("super-secret-key-123") committed to source, which meant anyone who could
+ * read the repository could forge inbound mail into any user's mailbox. When
+ * the variable is unset this route refuses ALL traffic rather than falling back
+ * to a known value — a missing secret must fail closed, not open.
+ */
+const WEBHOOK_SECRET = process.env.EMAIL_WEBHOOK_SECRET ?? "";
+
 export async function POST(req: Request) {
   try {
+    if (!WEBHOOK_SECRET) {
+      console.error("[email/receive] EMAIL_WEBHOOK_SECRET is not set; refusing all inbound mail.");
+      return NextResponse.json({ error: "Inbound mail is not configured on this server." }, { status: 503 });
+    }
+
     const authHeader = req.headers.get("x-email-webhook-secret");
-    if (authHeader !== "super-secret-key-123") {
+    // Length first so a short/absent header cannot short-circuit the compare
+    // and leak information through response timing.
+    if (!authHeader || authHeader.length !== WEBHOOK_SECRET.length || authHeader !== WEBHOOK_SECRET) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 

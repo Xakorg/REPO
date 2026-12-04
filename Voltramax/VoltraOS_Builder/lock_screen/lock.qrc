@@ -1,0 +1,22 @@
+<!DOCTYPE RCC><RCC version="1.0">
+<!--
+  Combined host (Boot -> OOBE -> lock screen, one exe). Everything lives at
+  the root prefix "/" so LockScreen.qml resolves its component files
+  (LockAuth, LockGlance, LockVoice, LockWeather) and the shared Icon.qml
+  from the same qrc directory — QML type lookup is directory-based, and the
+  desktop host mirrors this exact layout in desktop_environment/Core/resources.qrc.
+  BootScreen.qml is the first stage; it rasterises the real Xakteir X from
+  assets/x-logo.png (alias below keeps the path BootScreen already reads).
+-->
+<qresource prefix="/">
+    <file>BootScreen.qml</file>
+    <file>LockScreen.qml</file>
+    <file>LockAuth.qml</file>
+    <file>LockGlance.qml</file>
+    <file>LockVoice.qml</file>
+    <file>LockWeather.qml</file>
+    <file>SceneBackground.qml</file>
+    <file alias="Icon.qml">../OOBE_Native/Icon.qml</file>
+    <file alias="assets/x-logo.png">../desktop_environment/Core/assets/x-logo.png</file>
+</qresource>
+</RCC>

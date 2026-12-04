@@ -1,68 +1,132 @@
 <!DOCTYPE RCC><RCC version="1.0">
 <qresource prefix="/">
-    <!-- Core Files -->
+    <!-- Core Files (paths in a .qrc are relative to THIS file's directory,
+         Core/ - that is why stage files are bare, apps are ../Apps/... and
+         the OOBE/lock files reach out with ../../...) -->
     <file>BootSplash.qml</file>
     <file>Desktop.qml</file>
+
+    <!-- Desktop stage components. Same "/" prefix as Desktop.qml so the
+         unqualified types inside it resolve: QML resolves component types
+         by the directory of the importing file. -->
+    <file>CentreClock.qml</file>
+    <file>WeatherLayer.qml</file>
+    <file>AnimatedCharacter.qml</file>
+
+    <!-- Volt Shell window-management components (same "/" prefix: they are
+         instantiated directly by Desktop.qml). -->
+    <file>AppWindow.qml</file>
+    <file>SnapLayoutsPanel.qml</file>
+    <file>SnapSlotLibrary.js</file>
+    <file>WorkspacesPane.qml</file>
+    <file>AltTabOverlay.qml</file>
+    <file>QuickLookPanel.qml</file>
+    <file>DisplayPowerPanel.qml</file>
+    <file>SecureFolderPanel.qml</file>
+    <file>ConsoleMode.qml</file>
+    <file>NotificationsPanel.qml</file>
+
+    <!-- Control/notification batch: Control Centre, the full Notification
+         Centre, Live Activities, privacy dots and the Now Playing widget -->
+    <file>ControlCentre.qml</file>
+    <file>NotificationCentre.qml</file>
+    <file>LiveActivitiesPanel.qml</file>
+    <file>PrivacyIndicatorsLayer.qml</file>
+    <file>NowPlayingWidget.qml</file>
+    <file>XakOpalChips.qml</file>
 
     <!-- Boot artwork (the real Xakteir X, from src/app/favicon.ico) -->
     <file>assets/x-logo.png</file>
 
-    <!-- Lock screen: the stage the boot splash hands off to after OOBE -->
+    <!-- Lock screen: the stage the boot splash hands off to after OOBE.
+         The Lock* components and Icon must sit in the SAME qresource prefix
+         as LockScreen.qml — QML resolves unqualified types by directory, so
+         moving any of these to another prefix breaks the stage at runtime.
+         This is the exact layout lock_screen/lock.qrc mirrors for the
+         standalone VoltraLock host. -->
     <file alias="LockScreen.qml">../../lock_screen/LockScreen.qml</file>
-    <file>SystemSettings.qml</file>
-    <file>WTLOverlay.qml</file>
-    
+    <file alias="LockAuth.qml">../../lock_screen/LockAuth.qml</file>
+    <file alias="LockGlance.qml">../../lock_screen/LockGlance.qml</file>
+    <file alias="LockVoice.qml">../../lock_screen/LockVoice.qml</file>
+    <file alias="LockWeather.qml">../../lock_screen/LockWeather.qml</file>
+    <file alias="SceneBackground.qml">../../lock_screen/SceneBackground.qml</file>
+    <file alias="Icon.qml">../../OOBE_Native/Icon.qml</file>
+
+    <!-- Stage support files kept at their historical resource paths -->
+    <file alias="SystemSettings.qml">Settings/SystemSettings.qml</file>
+    <file alias="WTLOverlay.qml">Windows/WTLOverlay.qml</file>
+
     <!-- Apps/Browser -->
-    <file>Apps/Browser/VoltraBrowser.qml</file>
-    
+    <file alias="Apps/Browser/VoltraBrowser.qml">../Apps/Browser/VoltraBrowser.qml</file>
+
     <!-- Apps/Terminal -->
-    <file>Apps/Terminal/VoltTerm.qml</file>
-    <file>Apps/Terminal/Terminal.qml</file>
-    
+    <file alias="Apps/Terminal/VoltTerm.qml">../Apps/Terminal/VoltTerm.qml</file>
+    <file alias="Apps/Terminal/Terminal.qml">../Apps/Terminal/Terminal.qml</file>
+
     <!-- Apps/Files -->
-    <file>Apps/Files/VoltraFiles.qml</file>
-    <file>Apps/Files/VoltMaster.qml</file>
-    
+    <file alias="Apps/Files/VoltraFiles.qml">../Apps/Files/VoltraFiles.qml</file>
+    <file alias="Apps/Files/VoltMaster.qml">../Apps/Files/VoltMaster.qml</file>
+
     <!-- Apps/Weather -->
-    <file>Apps/Weather/VoltraCamera.qml</file>
-    <file>Apps/Weather/VoltraWeather.qml</file>
-    
+    <file alias="Apps/Weather/VoltraCamera.qml">../Apps/Weather/VoltraCamera.qml</file>
+    <file alias="Apps/Weather/VoltraWeather.qml">../Apps/Weather/VoltraWeather.qml</file>
+
     <!-- Apps/Store -->
-    <file>Apps/Store/VoltraStore.qml</file>
-    <file>Apps/Store/VoltraStudio.qml</file>
-    
+    <file alias="Apps/Store/VoltraStore.qml">../Apps/Store/VoltraStore.qml</file>
+    <file alias="Apps/Store/VoltraStudio.qml">../Apps/Store/VoltraStudio.qml</file>
+
     <!-- Apps/Installer -->
-    <file>Apps/Installer/VoltraInstaller.qml</file>
-    
+    <file alias="Apps/Installer/VoltraInstaller.qml">../Apps/Installer/VoltraInstaller.qml</file>
+
     <!-- Apps/Drive & Stream -->
-    <file>Apps/Drive/XakteirDrive.qml</file>
-    <file>Apps/Stream/XakteirStream.qml</file>
-    
+    <file alias="Apps/Drive/XakteirDrive.qml">../Apps/Drive/XakteirDrive.qml</file>
+    <file alias="Apps/Stream/XakteirStream.qml">../Apps/Stream/XakteirStream.qml</file>
+
     <!-- Apps/Games -->
-    <file>Apps/Games/GameHub.qml</file>
-    
+    <file alias="Apps/Games/GameHub.qml">../Apps/Games/GameHub.qml</file>
+
     <!-- Apps/Chat -->
-    <file>Apps/Chat/XakChat.qml</file>
-    
-    <!-- Apps/XakAI -->
-    <file>Apps/XakAI/XakPlayground.qml</file>
-    <file>Apps/XakAI/XakAIOptInPage.qml</file>
-    <file>Apps/XakAI/XakAIPage.qml</file>
+    <file alias="Apps/Chat/XakChat.qml">../Apps/Chat/XakChat.qml</file>
+
+    <!-- Apps/Mail (Xakteir Mail native client; MailEngine is registered in C++) -->
+    <file alias="Apps/Mail/XakteirMail.qml">../Apps/Mail/XakteirMail.qml</file>
+    <file alias="Apps/Mail/MailSidebar.qml">../Apps/Mail/MailSidebar.qml</file>
+    <file alias="Apps/Mail/MailMessageList.qml">../Apps/Mail/MailMessageList.qml</file>
+    <file alias="Apps/Mail/MailThreadReader.qml">../Apps/Mail/MailThreadReader.qml</file>
+    <file alias="Apps/Mail/MailComposer.qml">../Apps/Mail/MailComposer.qml</file>
+    <file alias="Apps/Mail/MailSearchPanel.qml">../Apps/Mail/MailSearchPanel.qml</file>
+    <file alias="Apps/Mail/MailSettingsPane.qml">../Apps/Mail/MailSettingsPane.qml</file>
+    <file alias="Apps/Mail/MailAccountManager.qml">../Apps/Mail/MailAccountManager.qml</file>
+    <file alias="Apps/Mail/MailShortcutSheet.qml">../Apps/Mail/MailShortcutSheet.qml</file>
+    <file alias="Apps/Mail/SettingRow.qml">../Apps/Mail/SettingRow.qml</file>
+    <file alias="Apps/Mail/MailDetailField.qml">../Apps/Mail/MailDetailField.qml</file>
+
+    <!-- Apps/XakAI (the two pages themselves live in OOBE_Native/ - aliased
+         here at their original resource paths so existing references keep
+         working) -->
+    <file alias="Apps/XakAI/XakPlayground.qml">../Apps/XakAI/XakPlayground.qml</file>
+    <file alias="Apps/XakAI/XakAIOptInPage.qml">../../OOBE_Native/XakAIOptInPage.qml</file>
+    <file alias="Apps/XakAI/XakAIPage.qml">../../OOBE_Native/XakAIPage.qml</file>
 </qresource>
 <qresource prefix="/OOBE">
-    <file alias="Main.qml">../OOBE_Native/Main.qml</file>
-    <file alias="WelcomePage.qml">../OOBE_Native/WelcomePage.qml</file>
-    <file alias="NetworkPage.qml">../OOBE_Native/NetworkPage.qml</file>
-    <file alias="AccountPage.qml">../OOBE_Native/AccountPage.qml</file>
-    <file alias="BiometricPage.qml">../OOBE_Native/BiometricPage.qml</file>
-    <file alias="SecurityPage.qml">../OOBE_Native/SecurityPage.qml</file>
-    <file alias="MultiUserPage.qml">../OOBE_Native/MultiUserPage.qml</file>
-    <file alias="ThemePage.qml">../OOBE_Native/ThemePage.qml</file>
-    <file alias="CustomizationPage.qml">../OOBE_Native/CustomizationPage.qml</file>
-    <file alias="PrivacyPage.qml">../OOBE_Native/PrivacyPage.qml</file>
-    <file alias="XakAIOptInPage.qml">../OOBE_Native/XakAIOptInPage.qml</file>
-    <file alias="XakAIPage.qml">../OOBE_Native/XakAIPage.qml</file>
-    <file alias="CompletePage.qml">../OOBE_Native/CompletePage.qml</file>
-    <file alias="XakteirAccountPage.qml">../OOBE_Native/XakteirAccountPage.qml</file>
+    <file alias="Main.qml">../../OOBE_Native/Main.qml</file>
+    <file alias="Icon.qml">../../OOBE_Native/Icon.qml</file>
+    <file alias="WelcomePage.qml">../../OOBE_Native/WelcomePage.qml</file>
+    <file alias="LanguagePage.qml">../../OOBE_Native/LanguagePage.qml</file>
+    <file alias="NetworkPage.qml">../../OOBE_Native/NetworkPage.qml</file>
+    <file alias="AccountTypePage.qml">../../OOBE_Native/AccountTypePage.qml</file>
+    <file alias="SchoolRolePage.qml">../../OOBE_Native/SchoolRolePage.qml</file>
+    <file alias="AccountPage.qml">../../OOBE_Native/AccountPage.qml</file>
+    <file alias="BiometricPage.qml">../../OOBE_Native/BiometricPage.qml</file>
+    <file alias="SecurityPage.qml">../../OOBE_Native/SecurityPage.qml</file>
+    <file alias="MultiUserPage.qml">../../OOBE_Native/MultiUserPage.qml</file>
+    <file alias="ParentalControlsPage.qml">../../OOBE_Native/ParentalControlsPage.qml</file>
+    <file alias="ThemePage.qml">../../OOBE_Native/ThemePage.qml</file>
+    <file alias="CustomizationPage.qml">../../OOBE_Native/CustomizationPage.qml</file>
+    <file alias="PrivacyPage.qml">../../OOBE_Native/PrivacyPage.qml</file>
+    <file alias="XakAIOptInPage.qml">../../OOBE_Native/XakAIOptInPage.qml</file>
+    <file alias="XakAIPage.qml">../../OOBE_Native/XakAIPage.qml</file>
+    <file alias="CompletePage.qml">../../OOBE_Native/CompletePage.qml</file>
+    <file alias="XakteirAccountPage.qml">../../OOBE_Native/XakteirAccountPage.qml</file>
 </qresource>
 </RCC>

@@ -2,7 +2,12 @@
 #include <QDebug>
 #include <QTimer>
 #include <QDateTime>
-#include <QRandomGenerator>
+#include <QUuid>
+#include <QVariantMap>
+#include <QStandardPaths>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
 
 // ----------------------------------------------------------------------------
 // VoltraOS Desktop Daemon Implementation
@@ -11,10 +16,10 @@
 
 DesktopDaemon::DesktopDaemon(QObject *parent)
     : QObject(parent),
-      m_cpuUsage(0.0), m_ramUsage(0.0), m_gpuUsage(0.0),
-      m_storageUsed(346.0), m_storageTotal(512.0),
-      m_uptimeSeconds(86400),
-      m_cpuTemp("45°C"), m_gpuTemp("52°C"),
+      m_cpuUsage(0.0), m_ramUsage(0.0), m_gpuUsage(-1.0),
+      m_storageUsed(0.0), m_storageTotal(0.0),
+      m_uptimeSeconds(0),
+      m_cpuTemp("n/a"), m_gpuTemp("n/a"),
       m_currentHardwareMode("normal"),
       m_foldAngle(90), m_dualTabletMode(false),
       m_dualTabletLeftUser("User1"), m_dualTabletRightUser("Guest"),
@@ -27,9 +32,14 @@ DesktopDaemon::DesktopDaemon(QObject *parent)
       m_displayResolution("1920x1080"), m_displayRefreshRate(120),
       m_hdrEnabled(true), m_cpuScheduler("balanced"),
       m_hyperThreadingEnabled(true), m_xakteirMeshEnabled(true),
-      m_wifiNetwork("VoltraNet-5G"), m_kernelVisible(false),
+      m_wifiNetwork(""), m_kernelVisible(false),
       m_ecoAIWebsite("https://ecoknowledge.voltraos.com"),
-      m_ecoAISessions(42)
+      m_ecoAISessions(42),
+      m_stylusPressureSensitive(false), m_palmRejectionEnabled(false),
+      m_touchPressureSensitive(false), m_dualTabletSessionActive(false),
+      m_xakVoiceOutput(true), m_xakResponseStyle("balanced"),
+      m_xakMaxResponseLength(500), m_opalIndexingEnabled(true),
+      m_ecoAISharing(false)
 {
     qInfo() << "[VDS-DAEMON] Initializing Voltra Desktop Daemon v1.0.0...";
     qInfo() << "[VDS-DAEMON] Hardware mode: " << m_currentHardwareMode;
@@ -43,6 +53,32 @@ DesktopDaemon::DesktopDaemon(QObject *parent)
     m_hardware = new HardwareService(this);
     m_sound = new SoundService(this);
 
+    // Volt Shell services (13-feature milestone):
+    //   DisplayService - real DEVMODE refresh switching + powrprof power
+    //                    schemes (adaptive refresh / Volt Turbo / Travel).
+    //   VaultService   - Secure Vault on the verified AES-256 + real disk.
+    //   PresenceService- real QCamera frame-diff presence -> SetSuspendState
+    //                    smart sleep. Idle by default; the shell enables it.
+    m_display = new DisplayService(this);
+    m_vault = new VaultService(this);
+    m_presence = new PresenceService(this);
+    m_metrics = new SystemMetricsService(this);
+
+    // Xak Opal (2026-11-12 batch): real capabilities.
+    m_xakOpal = new XakOpalService(this);
+
+    // Volt Files services (2026-11-08 batch): REAL content search, real
+    // natural-language file ops, real .vdoc/.vsheet/.vslide/.vnote/.vart/
+    // .vmx containers, honest executable-conversion verdicts, real
+    // SHA-256 duplicate finder. All owned by the daemon.
+    m_fileSearch = new FileTextSearchService(this);
+    m_fileOpsAssistant = new FileOpsAssistant(this);
+    m_fileOpsAssistant->setFileSystem(m_fileSystem);
+    m_formattedDocuments = new FormattedDocumentService(this);
+    m_formattedDocuments->setFileSystem(m_fileSystem);
+    m_execConvert = new ExecutableConversionService(this);
+    m_duplicateFinder = new DuplicateFinderService(this);
+
     // Initialize internal systems
     initializeIPCServer();
     mapKernelSharedMemory();
@@ -55,6 +91,12 @@ DesktopDaemon::DesktopDaemon(QObject *parent)
     detectFoldAngle();
 
     // Start background threads for IPC and Kernel Shared Memory
+    // Prime real hardware numbers immediately so no window ever shows a
+    // placeholder (uptime comes from GetTickCount64, the rest from the
+    // service's first sample).
+    m_uptimeSeconds = int(m_hardware->uptimeSeconds());
+    pollHardwareStats();
+
     QTimer *statTimer = new QTimer(this);
     connect(statTimer, &QTimer::timeout, this, &DesktopDaemon::pollHardwareStats);
     statTimer->start(2000);
@@ -75,6 +117,37 @@ DesktopDaemon::~DesktopDaemon()
     delete m_weather;
     delete m_hardware;
     delete m_sound;
+    delete m_display;
+    delete m_vault;
+    delete m_presence;
+    delete m_metrics;
+    delete m_fileSearch;
+    delete m_fileOpsAssistant;
+    delete m_formattedDocuments;
+    delete m_execConvert;
+    delete m_duplicateFinder;
+    delete m_xakOpal;
+}
+
+QString DesktopDaemon::filesServicesStatusJson() const
+{
+    QJsonObject json;
+    json[QStringLiteral("fileSearch")] =
+        m_fileSearch ? m_fileSearch->searching() : false;
+    json[QStringLiteral("fileOpsStaged")] =
+        m_fileOpsAssistant ? m_fileOpsAssistant->hasPending() : false;
+    // FormattedDocumentService::supportedKinds() returns QStringList; wrap it
+    // as a real JSON array so QJsonValueRef accepts the assignment.
+    json[QStringLiteral("formattedDocs")] =
+        QJsonArray::fromStringList(FormattedDocumentService::supportedKinds());
+    json[QStringLiteral("wineAvailable")] =
+        m_execConvert ? m_execConvert->wineAvailable() : false;
+    json[QStringLiteral("winePath")] =
+        m_execConvert ? m_execConvert->winePath() : QString();
+    json[QStringLiteral("flatpakAvailable")] = false; // Windows-host fact
+    json[QStringLiteral("duplicateScan")] =
+        m_duplicateFinder ? m_duplicateFinder->scanning() : false;
+    return QString::fromUtf8(QJsonDocument(json).toJson(QJsonDocument::Compact));
 }
 
 // ============================================================================
@@ -96,7 +169,7 @@ void DesktopDaemon::launchApplication(const QString &appId, const QString &type)
         qInfo() << "[VDS-DAEMON] Routing to Native VEX Execution Engine...";
     }
 
-    emit windowSpawned("win_handle_" + QString::number(QRandomGenerator::global()->bounded(1000)), appId);
+    emit windowSpawned(QUuid::createUuid().toString(QUuid::WithoutBraces), appId);
 }
 
 void DesktopDaemon::executeGameURI(const QString &uri)
@@ -126,7 +199,10 @@ QString DesktopDaemon::processXakCommand(const QString &command)
     } else if (command.contains("eco", Qt::CaseInsensitive)) {
         return "Eco-AI Knowledge Base at " + m_ecoAIWebsite + ". " + QString::number(m_ecoAISessions) + " learning sessions completed.";
     } else if (command.contains("sound", Qt::CaseInsensitive)) {
-        return "Audio system: " + (m_soundEnabled ? "Enabled" : "Muted") + ". Haptic feedback: " + (m_hapticEnabled ? "On" : "Off");
+        return QStringLiteral("Audio system: ")
+            + (m_soundEnabled ? QStringLiteral("Enabled") : QStringLiteral("Muted"))
+            + QStringLiteral(". Haptic feedback: ")
+            + (m_hapticEnabled ? QStringLiteral("On") : QStringLiteral("Off"));
     }
     
     return "I am deeply integrated into the VoltraOS ecosystem. How may I assist you further? Try asking about weather, kernel, hardware, or eco-AI.";
@@ -340,6 +416,12 @@ QStringList DesktopDaemon::listFiles(const QString &path)
     return m_fileSystem->listFiles(path);
 }
 
+QString DesktopDaemon::picturesDirectory() const
+{
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
+    return dir;
+}
+
 bool DesktopDaemon::createDirectory(const QString &path)
 {
     return m_fileSystem->createDirectory(path);
@@ -380,7 +462,9 @@ void DesktopDaemon::disconnectFromNetwork()
 
 QStringList DesktopDaemon::scanNetworks()
 {
-    return m_weather->scanNetworks();
+    // Wi-Fi belongs to the hardware service; it shells out to
+    // `netsh wlan show networks` and returns what the machine reports.
+    return m_hardware->scanWifiNetworks();
 }
 
 void DesktopDaemon::setDns(const QString &primary, const QString &secondary)
@@ -517,11 +601,41 @@ void DesktopDaemon::mapKernelSharedMemory()
 
 void DesktopDaemon::pollHardwareStats()
 {
-    m_cpuUsage = (QRandomGenerator::global()->bounded(10000)) / 100.0;
-    m_ramUsage = (QRandomGenerator::global()->bounded(10000)) / 100.0;
-    m_gpuUsage = (QRandomGenerator::global()->bounded(10000)) / 100.0;
-    m_cpuTemp = QString::number(30 + (QRandomGenerator::global()->bounded(40))) + "°C";
-    m_gpuTemp = QString::number(35 + (QRandomGenerator::global()->bounded(35))) + "°C";
+    // Real machine numbers from HardwareService: CPU busy-delta from
+    // GetSystemTimes, memory from GlobalMemoryStatusEx, storage from
+    // GetDiskFreeSpaceEx, uptime from GetTickCount64.
+    const QVariantMap stats = m_hardware->sample();
+    m_cpuUsage = stats.value(QStringLiteral("cpuUsage")).toDouble();
+    m_ramUsage = stats.value(QStringLiteral("ramUsage")).toDouble();
+    m_storageUsed = stats.value(QStringLiteral("storageUsed")).toDouble();
+    m_storageTotal = stats.value(QStringLiteral("storageTotal")).toDouble();
+    m_uptimeSeconds = int(stats.value(QStringLiteral("uptimeSeconds")).toLongLong());
+
+    // Die temperature has no supported Windows API - HardwareService returns
+    // an honest "n/a"; GPU load likewise has no public counter (-1 = n/a).
+    m_cpuTemp = m_hardware->cpuTemperature();
+    m_gpuTemp = m_hardware->gpuTemperature();
+    m_gpuUsage = -1.0;
+
+    // Slower facts: the real screen every ~30 s, the real Wi-Fi SSID (a
+    // netsh call, kept off the hot path) on the same cadence.
+    if (m_uptimeSeconds % 30 == 0) {
+        const QVariantMap display = m_hardware->displayInfo();
+        if (!display.isEmpty()) {
+            m_displayResolution = QStringLiteral("%1x%2")
+                                      .arg(display.value(QStringLiteral("width")).toInt(),
+                                           display.value(QStringLiteral("height")).toInt());
+            m_displayRefreshRate = qRound(display.value(QStringLiteral("refreshRate")).toDouble());
+            emit displayChanged();
+        }
+        m_hardware->refreshWifiSsid();
+        const QString ssid = m_hardware->wifiSsid();
+        if (ssid != m_wifiNetwork) {
+            m_wifiNetwork = ssid;
+            emit networkChanged();
+        }
+    }
+
     emit statsChanged();
 }
 

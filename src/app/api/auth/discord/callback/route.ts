@@ -21,6 +21,25 @@ export async function GET(request: Request) {
   const adminDb = getAdminDb();
   const adminAuth = getAdminAuth();
 
+  // `state` is a one-time nonce minted by POST /api/auth/discord, never a uid.
+  // Resolving it here — and deleting it — is what stops an attacker from
+  // binding their own Discord account to someone else's uid.
+  let uid: string | null = null;
+  if (state && state !== 'none') {
+    const nonceRef = adminDb.collection('discord_link_states').doc(state);
+    const nonceSnap = await nonceRef.get();
+    const nonceData = nonceSnap.data() || {};
+    // Consume it regardless of outcome so a nonce cannot be replayed.
+    await nonceRef.delete();
+    if (!nonceSnap.exists || !nonceData.uid) {
+      return NextResponse.redirect(`${process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:9002'}/profile?error=discord_link_expired`);
+    }
+    if (typeof nonceData.expiresAt === 'number' && Date.now() > nonceData.expiresAt) {
+      return NextResponse.redirect(`${process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:9002'}/profile?error=discord_link_expired`);
+    }
+    uid = String(nonceData.uid);
+  }
+
   try {
     // 1. Exchange code for access token
     const tokenResponse = await fetch('https://discord.com/api/oauth2/token', {
@@ -60,11 +79,8 @@ export async function GET(request: Request) {
     const discordUsername = userData.username;
 
     // 3. Check if linking or signing in
-    if (state && state !== 'none') {
-      // LINKING ACCOUNT to existing UID
-      const uid = state;
-      
-      // Save Discord connection to Firestore
+    if (uid) {
+      // LINKING ACCOUNT to the uid the nonce was minted for by the server.
       await adminDb.collection('users').doc(uid).set({
         discord: {
           id: discordId,

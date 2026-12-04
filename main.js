@@ -288,7 +288,7 @@ ipcMain.handle('create-desktop-shortcuts', async () => {
     await fs.mkdir(folderPath, { recursive: true });
 
     const apps = [
-      { name: 'Xak AI', url: 'http://localhost:9002/ai-chat' }, // or the actual production URL
+      { name: 'Xak AI', url: 'https://xakteir.com/ai-chat' },
       { name: 'Xakteir Hub', url: 'https://hub.xakteir.com' },
       { name: 'Xakchat', url: 'https://chat.xakteir.com' },
       { name: 'Xakteir Suite', url: 'https://suite.xakteir.com' }

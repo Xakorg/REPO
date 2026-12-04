@@ -416,7 +416,7 @@ void XakteirAccount::loadPersistedSession()
     m_displayName  = m_settings.value(QStringLiteral("displayName")).toString();
     m_email        = m_settings.value(QStringLiteral("email")).toString();
     m_avatarUrl    = m_settings.value(QStringLiteral("avatarUrl")).toString();
-    m_emailVerified= m_settings.value(QStringLiteral("emailVerified")).toBool(false);
+    m_emailVerified= m_settings.value(QStringLiteral("emailVerified")).toBool();
     m_kind         = static_cast<AccountKind>(
         m_settings.value(QStringLiteral("kind"), 0).toInt());
     m_issuedAt     = QDateTime::fromString(
@@ -734,7 +734,7 @@ void XakteirAccount::dispatch(const QString &context, const HttpResponse &respon
         return;
     }
 
-    // Remaining cases are the sign-in family: signIn, signUp, anonymous,
+    // Remaining cases are the sign-in family: signIn, signUp,
     // upgrade, adopt. All return a credential payload.
     if (consumeAuthPayload(response.jsonObject(), &result)) {
         m_state = AccountState::SignedIn;
@@ -816,7 +816,7 @@ bool XakteirAccount::consumeAuthPayload(const QJsonObject &payload, AccountResul
     const int firstDot = token.indexOf(QLatin1Char('.'));
     const int secondDot = token.indexOf(QLatin1Char('.'), firstDot + 1);
     if (firstDot > 0 && secondDot > firstDot) {
-        QByteArray claims = token.mid(firstDot + 1, secondDot - firstDot - 1);
+        QByteArray claims = token.mid(firstDot + 1, secondDot - firstDot - 1).toUtf8();
         // JWT uses unpadded base64url; Qt's FromBase64Encoding variant handles
         // the URL-safe alphabet but not the missing padding, so both are fixed.
         while (claims.size() % 4 != 0) {
@@ -945,29 +945,6 @@ QString XakteirAccount::signUp(const QString &email, const QString &password,
     if (!displayName.trimmed().isEmpty()) {
         payload.insert(QStringLiteral("displayName"), displayName.trimmed());
     }
-
-    m_http->request(HttpVerb::Post, endpoint(QStringLiteral("accounts:signUp")),
-                    QJsonDocument(payload).toJson(QJsonDocument::Compact),
-                    QStringLiteral("application/json"),
-                    {}, HttpRetryPolicy(), id);
-    return id;
-}
-
-QString XakteirAccount::createAnonymousAccount()
-{
-    const QString id = nextRequestId(QStringLiteral("account.anonymous"));
-    m_inFlight.insert(id);
-    setBusy(true, QStringLiteral("Setting up a local account"));
-    setState(AccountState::SigningIn);
-    setError(QString());
-
-    // An anonymous account is a real server account with no credentials. It is
-    // what lets "continue without signing in" genuinely sync rather than only
-    // pretending to, while still letting the user add a password later without
-    // losing anything - the uid survives the upgrade.
-    QJsonObject payload{
-        { QStringLiteral("returnSecureToken"), true },
-    };
 
     m_http->request(HttpVerb::Post, endpoint(QStringLiteral("accounts:signUp")),
                     QJsonDocument(payload).toJson(QJsonDocument::Compact),

@@ -51,3 +51,10 @@ desktop-out/
 public/downloads/*.exe
 **/*.exe
 dist-electron-xakai/
+dist-electron-desktop/
+
+# Qt / CMake build output
+Voltramax/**/build/
+Voltramax/**/build2/
+**/CMakeFiles/
+**/*_autogen/

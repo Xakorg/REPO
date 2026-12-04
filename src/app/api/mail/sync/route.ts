@@ -425,7 +425,12 @@ async function applyMutations(
     patch.ownerUid = uid;
     if (mutation.collection === "messages") patch.id = mutation.docId;
 
-    batch.set(ref, patch, { merge: mutation.op === "set" });
+    // `update` carries a PARTIAL patch from every surface — setMessageFlag sends
+    // `{isRead: true}`, moveMessage sends `{folder}`, trashMessage sends three
+    // fields. Passing merge:false for those (as before) REPLACED the whole
+    // document, so marking a message read erased its subject, body, recipients
+    // and search tokens. Every mutation must merge; `delete` is handled above.
+    batch.set(ref, patch, { merge: true });
     applied.push({ mutationId: mutation.id, docId: mutation.docId, collection: mutation.collection, revision });
     appliedIds.set(mutation.id, revision);
     touched.set(`${mutation.collection}/${mutation.docId}`, revision);
@@ -441,7 +446,12 @@ async function applyMutations(
   if (affectedThreadIds.size > 0) {
     await rebuildThreads(db, uid, Array.from(affectedThreadIds), input.now, revision, input.deviceId);
   }
-  await refreshLabelCounts(db, uid, input.now, revision, input.deviceId);
+  // A full-collection recount is expensive, so it only runs when this push
+  // actually changed messages. Label-only edits (rename, colour) do not change
+  // any count, and an empty push must not trigger a read of every message.
+  if (affectedMessageIds.size > 0) {
+    await refreshLabelCounts(db, uid, input.now, revision, input.deviceId);
+  }
 
   return { revision, applied, appliedIds, touched };
 }
@@ -569,8 +579,12 @@ async function prepareMessagePatch(
     return null;
   }
 
-  if (patch.folder === "inbox" && existing && !existing.isRead && patch.isRead === undefined) {
-    // Archiving out of the inbox implies it was seen.
+  // Archiving OUT of the inbox implies it was seen. The condition must key off
+  // the folder the message is LEAVING (`existing.folder === "inbox"`) and the
+  // new folder being something else — testing `patch.folder === "inbox"` marked
+  // messages read when they were moved INTO the inbox, which is exactly
+  // backwards and left genuinely archived mail unread forever.
+  if (existing && existing.folder === "inbox" && patch.folder !== undefined && patch.folder !== "inbox" && !existing.isRead && patch.isRead === undefined) {
     patch.isRead = true;
     patch.readAt = now;
   }

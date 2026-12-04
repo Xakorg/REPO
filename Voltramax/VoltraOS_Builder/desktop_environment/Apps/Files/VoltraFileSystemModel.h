@@ -49,6 +49,29 @@ public:
     Q_INVOKABLE void openFolder(int index);
     Q_INVOKABLE void executeFile(int index);
     Q_INVOKABLE void xakAutoOrganize(); // AI Auto-organization
+    Q_INVOKABLE QString homePath() const;
+    Q_INVOKABLE QString documentsPath() const;
+    Q_INVOKABLE QString downloadsPath() const;
+    Q_INVOKABLE QString picturesPath() const;
+    Q_INVOKABLE void refreshView();              // re-reads the current folder
+    Q_INVOKABLE static QString formatSizeStatic(qint64 bytes); // shared with services
+
+    // Path-based file operations used by the desktop daemon's QML invokables
+    // (DesktopDaemon::listFiles/createDirectory/deleteFile/readFile/writeFile
+    // delegate here). All operations are real filesystem I/O.
+    Q_INVOKABLE QStringList listFiles(const QString &path);
+    Q_INVOKABLE bool createDirectory(const QString &path);
+    Q_INVOKABLE bool deleteFile(const QString &path);
+    Q_INVOKABLE bool renamePath(const QString &oldPath, const QString &newPath);
+    Q_INVOKABLE bool movePath(const QString &sourcePath, const QString &destinationPath);
+    Q_INVOKABLE bool copyFilePath(const QString &sourcePath, const QString &destinationPath);
+    Q_INVOKABLE QString readFile(const QString &path);
+    Q_INVOKABLE bool writeFile(const QString &path, const QString &content);
+
+    // Convenience ops on the currently viewed directory/selection.
+    Q_INVOKABLE void newFolder(const QString &name);
+    Q_INVOKABLE void deleteAt(int index);
+    Q_INVOKABLE void renameAt(int index, const QString &newName);
 
 signals:
     void currentPathChanged();

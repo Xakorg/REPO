@@ -23,6 +23,7 @@
 #include <QCoreApplication>
 #include <QEventLoop>
 #include <QFile>
+#include <QFileInfo>
 #include <QHostInfo>
 #include <QJsonParseError>
 #include <QLoggingCategory>
@@ -30,6 +31,7 @@
 #include <QOperatingSystemVersion>
 #include <QRandomGenerator>
 #include <QSsl>
+#include <QSslConfiguration>
 #include <QSysInfo>
 
 #include <functional>
@@ -153,7 +155,7 @@ int HttpResponse::retryAfterMs(const QDateTime &now) const
     if (!when.isValid()) {
         return -1;
     }
-    if (when.isLocalTime() != now.isLocalTime()) {
+    if (when.timeSpec() != now.timeSpec()) {
         when = when.toUTC();
         const QDateTime utcNow = now.toUTC();
         const qint64 delta = utcNow.msecsTo(when);
@@ -282,9 +284,12 @@ QNetworkRequest HttpClient::buildRequest(HttpVerb verb, const QString &urlString
     // to decide correctly rather than blindly.
     const QUrl url(urlString);
     if (url.scheme().compare(QLatin1String("https"), Qt::CaseInsensitive) == 0) {
-        request.setAttribute(QNetworkRequest::SslProtocolsAttribute,
-                             QVariant::fromValue(QList<QSsl::SslProtocol>{ QSsl::TlsV1_2,
-                                                                           QSsl::TlsV1_3 }));
+        // Qt 6 removed the old SslProtocolsAttribute; protocol policy now lives
+        // in the SSL configuration. TLS 1.2 is the floor, anything newer the
+        // peer offers (1.3) is negotiated normally.
+        QSslConfiguration ssl = QSslConfiguration::defaultConfiguration();
+        ssl.setProtocol(QSsl::TlsV1_2OrLater);
+        request.setSslConfiguration(ssl);
     }
 
     applyDefaultHeaders(request);
@@ -528,11 +533,14 @@ void HttpClient::emitFinished(QNetworkReply *reply, const QString &context)
     // not misreported as an outage.
     noteTransportOutcome(response.transportOk || response.statusCode != 0);
 
-    if (context.isEmpty()) {
-        context = reply->url().toString();
+    // The caller may label a request for its own bookkeeping; an unlabelled one
+    // falls back to the final URL. (A local copy: the parameter is const.)
+    QString label = context;
+    if (label.isEmpty()) {
+        label = reply->url().toString();
     }
 
-    emit finished(response, context);
+    emit finished(response, label);
 
     // The caller may delete the reply inside the finished() handler, so nothing
     // here may touch it afterwards.
@@ -812,10 +820,13 @@ public:
     // out-of-order chunk, and no current backend needs that throughput.
     void start(const QString &localFilePath, qint64 chunkSize = 4 * 1024 * 1024)
     {
-        QFile probe(localFilePath);
-        if (!probe.open(QIODevice::ReadOnly)) {
+        // QFile is neither copyable nor movable, so the file is opened in place
+        // on the member instead of being probed and shuffled into it.
+        m_filePath = localFilePath;
+        m_file.setFileName(localFilePath);
+        if (!m_file.open(QIODevice::ReadOnly)) {
             m_failed = true;
-            m_error = QStringLiteral("cannot open %1: %2").arg(localFilePath, probe.errorString());
+            m_error = QStringLiteral("cannot open %1: %2").arg(localFilePath, m_file.errorString());
             emit failed(m_error);
             return;
         }
@@ -823,7 +834,7 @@ public:
         // The declared total wins over the real file size only if it is larger.
         // If the caller passed a stale size the upload would hang waiting for
         // bytes that do not exist, so the real size is authoritative here.
-        const qint64 realSize = probe.size();
+        const qint64 realSize = m_file.size();
         if (m_total <= 0) {
             m_total = realSize;
         } else if (realSize != m_total) {
@@ -837,8 +848,6 @@ public:
             return;
         }
 
-        m_filePath = localFilePath;
-        m_file = std::move(probe);
         m_chunkSize = chunkSize > 0 ? chunkSize : (4 * 1024 * 1024);
         sendNextChunk();
     }

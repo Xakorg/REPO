@@ -461,8 +461,12 @@ export function parseRecipientTokens(input: string): RecipientToken[] {
 
   for (let i = 0; i < input.length; i += 1) {
     const ch = input[i];
-    if (ch === "," || ch === ";" || ch === "\n" || ch === "\r" || ch === "<") {
-      if (ch === "<") continue; // part of the token, not a separator
+    // `<` and `>` are part of the token, NOT separators: `Name <addr@x>` must
+    // survive intact so classifyToken can split the display name from the
+    // address. The old branch listed `<` as a separator but then `continue`d
+    // without appending it, which silently deleted the `<` and made every
+    // pasted name-addr chip fail validation.
+    if (ch === "," || ch === ";" || ch === "\n" || ch === "\r") {
       flush();
       continue;
     }

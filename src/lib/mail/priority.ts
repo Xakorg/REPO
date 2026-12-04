@@ -87,7 +87,6 @@ export function buildRelationshipStats(
 ): Map<string, RelationshipStats> {
   const stats = new Map<string, RelationshipStats>();
   const closeSet = new Set(closeContacts.map((c) => c.toLowerCase()));
-  const replyLatencies: number[] = [];
 
   const ensure = (key: string): RelationshipStats => {
     let s = stats.get(key);
@@ -124,7 +123,8 @@ export function buildRelationshipStats(
   }
 
   // A received message that the user answered within 7 days counts as answered,
-  // and contributes a latency sample.
+  // and contributes a latency sample FOR THAT CONTACT.
+  const latenciesByKey = new Map<string, number[]>();
   for (const sent of sentMessages) {
     if (sent.deletedAt) continue;
     for (const recipient of sent.to) {
@@ -137,18 +137,22 @@ export function buildRelationshipStats(
       const best = inbound.reduce<number | null>((acc, m) => (acc === null || m.sentAt > acc ? m.sentAt : acc), null);
       if (best !== null) {
         statsForKey.answered += 1;
-        replyLatencies.push(sent.sentAt - best);
+        const list = latenciesByKey.get(key) ?? [];
+        list.push(sent.sentAt - best);
+        latenciesByKey.set(key, list);
       }
     }
   }
 
-  replyLatencies.sort((a, b) => a - b);
-  const globalMedian = replyLatencies.length > 0
-    ? replyLatencies[Math.floor(replyLatencies.length / 2)]
-    : null;
-
-  for (const s of stats.values()) {
-    s.medianReplyMs = globalMedian;
+  // Per-contact median, and null for contacts with no answer ever — exactly
+  // what the RelationshipStats contract says. A global median copied onto every
+  // row would hand the "they reply fast" bonus to contacts who have never
+  // replied at all, and would hide how slow some correspondents actually are.
+  for (const [key, samples] of latenciesByKey) {
+    const s = stats.get(key);
+    if (!s || samples.length === 0) continue;
+    samples.sort((a, b) => a - b);
+    s.medianReplyMs = samples[Math.floor(samples.length / 2)];
   }
 
   return stats;

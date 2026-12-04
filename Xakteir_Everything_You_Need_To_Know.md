@@ -1,4 +1,4 @@
-# 🌟 Xakteir: Everything You Need to Know 🌟
+﻿# ðŸŒŸ Xakteir: Everything You Need to Know ðŸŒŸ
 
 Welcome to the definitive guide to the Xakteir ecosystem! This file contains an exhaustive list of all the applications, tools, and features that make up Xakteir.
 
@@ -103,7 +103,7 @@ Challenge is a visual bot-protection captcha page (XakCaptcha) that verifies hum
          - Cross-window verification message postMessage dispatcher sending authentication tokens to parent windows
 
 ## Chat
-Chat is the Xakteir real-time messaging platform at `/chat` — one-to-one DMs, multi-channel community servers, group voice and video, and a growing suite of social features.
+Chat is the Xakteir real-time messaging platform at `/chat` â€” one-to-one DMs, multi-channel community servers, group voice and video, and a growing suite of social features.
          FEATURES
          - Scheduled Messages
          - Glassmorphic UI
@@ -111,12 +111,12 @@ Chat is the Xakteir real-time messaging platform at `/chat` — one-to-one DMs, 
          - Real-time 1-to-1 direct messaging and multi-channel community server communication
          - High-definition group voice and video calling with screen sharing, live captions, and noise suppression
          - AI messaging features including conversation summarization, catch-up notes, auto-moderation, and smart reply suggestions
-         - Chat Mini-Games (five fully playable in-channel games — Tic-Tac-Toe, Rock-Paper-Scissors, Trivia, Wordle, and Dice — backed by real Firestore state at `games/{gameId}`; launch from the composer's games bar or with `/game <tictactoe|rps|trivia|wordle|dice>`)
+         - Chat Mini-Games (five fully playable in-channel games â€” Tic-Tac-Toe, Rock-Paper-Scissors, Trivia, Wordle, and Dice â€” backed by real Firestore state at `games/{gameId}`; launch from the composer's games bar or with `/game <tictactoe|rps|trivia|wordle|dice>`)
          - Collaborative Drawing Canvas (multi-user live sketch board with shared strokes and live cursors stored at `servers/{serverName}/canvases/{channelId}/strokes` and `/cursors`; open with `/canvas`)
          - Credits & Rewards (daily check-in streak, credit balance stored at `users/{uid}/credits`, transaction ledger at `users/{uid}/transactions`, and a global leaderboard at `servers/global/leaderboard/{uid}`)
          - Cosmetics Store (spend credits on auras, nameplates, hats, pets and banners; purchases and the equipped loadout persist at `users/{uid}/cosmetics/profile` and debit the shared credits document)
          - Advanced Message Search (Ctrl+K palette with message/user/channel/server scopes, type and date filters, pinned/reaction/link filters, fuzzy matching, and saved presets plus search history per user)
-         - Xakteir Chat Desktop (`.exe`) — a deliberately thin Electron shell that embeds the online chat and adds only two things: it stays online in the system tray so messages keep arriving, and it raises a native notification plus a polished always-on-top quick-reply card. Build with `npm run electron:build:chat`.
+         - Xakteir Chat Desktop (`.exe`) â€” a deliberately thin Electron shell that embeds the online chat and adds only two things: it stays online in the system tray so messages keep arriving, and it raises a native notification plus a polished always-on-top quick-reply card. Build with `npm run electron:build:chat`.
 
 
 ## Classroom
@@ -204,6 +204,19 @@ A Blooket-style gamified learning and trivia quiz platform where users create, h
          - Quiz kit discovery gallery, filterable subject categories, and custom quiz set creator.
          - "Blook" avatar collectible market with rarity tiers and player level/energy tracking.
 
+## Lock Screen
+The stage every VoltraOS boot lands on after setup â€” six QML files (800â€“4320 lines each) in `Voltramax/VoltraOS_Builder/lock_screen`, running at 1920Ã—1080 and scaled uniformly into any window, all bound to the shared `platform/VoltraSystem` backend.
+         FEATURES
+         - **Stage:** oversized clock with date/week/day-of-year and greeting, wallpaper gradients chosen by preference (auto follows time of day), deterministic twinkling star field, network/battery chips, seconds + the auto-lock rule the stage obeys, and a footer with device/language/timezone.
+         - **Account switcher:** one chip per local account (role badge for admins) plus a guest tile when policy allows â€” picking one runs the real `selectUser`/`enterGuestSession` and prints the backend's verdict; credential entry follows the chosen account.
+         - **Four credential modes:** PIN keypad, password with a hold-to-show reveal, drawing pattern, and biometric button â€” hardware keyboard (digits/Backspace/Enter) supported, failed attempts counted with the escalation ladder (3 â†’ 30 s, 5 â†’ 2 min, 10 â†’ 15 min, cooldown persisted as an absolute deadline that survives reboot), credentials stored only as salted SHA-256 digests.
+         - **Glance panel:** live notification queue with a privacy preview filter, media transport, battery telemetry, sleep/restart/shutdown with a parental-PIN gate on child sessions, appearance sliders (text size, motion incl. reduce-motion, accent swatches), Xak AI policy (wake word, voice budget, child-friendly), family screen-time/bedtime controls, Wi-Fi scan with signal levels and connection log, security switches (Find My Device, location, encryption, telemetry), and the timestamped failed-attempt log.
+         - **Weather card:** Open-Meteo live conditions (current + 12-hour strip + 7-day outlook) with ipwho.is IP geolocation or a pinned city, a Canvas wind rose, UV band scale, sunrise/sunset daylight bar, Â°C/Â°F toggle, and honest error lines with retry â€” no API keys, no fake data.
+         - **Xak AI voice bar:** wake-word listening on a real SAPI 5 thread, editable wake word, a command shelf mapped to real actions (say the time, weather, screen time, start the timer, lock), backend countdown timer with presets, microphone meter reading the real input level, and spoken feedback through Windows TTS.
+         - **Live weather scene background:** the static gradient is replaced by a real animated world once the forecast lands â€” the actual sunrise/sunset drive the sky light, sun arc, moon, stars and cloud drift on the clock; the WMO code picks one of **ten locations** (beach, hill, park, square, foggy lighthouse, street, snowyard, interior, windy meadow, heavy-snow ski slope), each with characters (a swimmer, an umbrella walker, a kite flyer, pecking pigeons, a sweeping lighthouse beam, a snowman that grows with the snow cover, someone watching the storm from the window) and a night variant; **every location then rotates through 2â€“3 of its own little stories about a minute apart** (shore fishing, a beach volleyball rally, a tent camp, an observatory dome, dog walkers, a duck pond, the market, a night bistro, a forest road with a passing car, a foggy harbour crane, a snowball fight, path shovelling, the night bus, a late cyclist, a reading chair, a child at the window) â€” crossfading the same way weather changes do; a **global life layer** (a bird flock trading leads, wheeling gulls, a night plane with a strobe, a hot-air balloon on warm clear days, leaves skidding in the wind) crosses every outdoor sky; precipitation, snow cover and wet ground fade between states instead of cutting, and the location itself only crossfades when the weather family truly changes â€” with no forecast yet, the honest static wallpaper simply stays.
+         - **Hand-off:** on unlock the stage fades and creates `qrc:/Desktop.qml` when the host carries the desktop (VoltraOS.exe), or closes itself on the standalone `VoltraLock` host; a notification toast surfaces the newest real queue entry while locked.
+         - **Hosts:** standalone `VoltraLock` target (`lock_screen/CMakeLists.txt` + `main.cpp` + `lock.qrc`, SAPI + Qt Multimedia linked in) and the desktop host (same six files aliased at the root prefix of `Core/resources.qrc`).
+
 ## Mail
 A webmail and inbox client featuring smart email classification, Gmail integration, AI composition assistance, and email management tools.
          FEATURES
@@ -259,6 +272,15 @@ An OAuth 2.0 authorization server page for authenticating third-party applicatio
          - Client ID and redirect URI validation with registered OAuth application details lookup.
          - Permission consent interface detailing profile access rights and user identity confirmation.
          - Authorization code (`xak_auth_...`) generation stored in Firestore with redirect URI callback dispatching.
+
+## OOBE
+The first-boot out-of-box experience of VoltraOS â€” a 16-page Qt Quick wizard in `Voltramax/VoltraOS_Builder/OOBE_Native` that greets in daylight (light theme by default) and sets up the machine for real before the desktop session ever opens.
+         FEATURES
+         - Full flow: Welcome â†’ Language â†’ Network â†’ Account type â†’ (school role) â†’ Xakteir account â†’ Account intent â†’ Biometric â†’ Xak AI opt-in â†’ Voice training â†’ Theme â†’ Customization â†’ Privacy â†’ Security â†’ Multi-user â†’ Parental controls â†’ Complete, with the child-account branch skipping multi-user and chaining parental controls instead.
+         - Real engines throughout: live Wi-Fi scans via netsh/nmcli, a Natural Earth TopoJSON world map for language/region picking, a locally-computed Reed-Solomon QR encoder (no online API) for the family connect link and setup code, and a real microphone level driving Xak Opal's voice training and iridescent gem indicator.
+         - Persists genuine system policy the desktop reads on every boot: appearance (light/dark, accent colour wheel, text size 80-150 %, animation speed incl. reduce-motion), security flags (disk encryption, Find My Device, auto-lock), privacy switches, Xak AI enablement and wake word, and parental controls including lockout mini-games.
+         - Account, device and permission management continues at `xakteir.com/admin` (Next.js admin panel), while `family.xakteir.com` is reserved exclusively for parental controls â€” the multi-user page branches children to the family link and adults to the main site.
+         - The wizard runs on the shared platform backend `platform/VoltraSystem.h/.cpp` (registered in QML as `System`, with `OOBE` kept as a compat alias) â€” the same object the lock screen and desktop session talk to, not an OOBE-private manager.
 
 ## Overlay
 A desktop transparent border overlay app that listens in the background for voice wake-word triggers to activate AI voice commands.
@@ -434,19 +456,33 @@ Voltra is the official brand landing page for Xakteir's hardware subsidiary, pre
 ## VoltraMax
 VoltraMax is a showcase page detailing Xakteir's flagship 3-screen 5-in-1 folding tablet hardware running VoltraOS and powered by Intel Core Ultra processors.
          FEATURES
-         - Interactive 5-mode device breakdown (Laptop, Tablet, TV, 2-Tablets-in-1) with a 360° dual-axis hinge
+         - Interactive 5-mode device breakdown (Laptop, Tablet, TV, 2-Tablets-in-1) with a 360Â° dual-axis hinge
          - Comprehensive overview of VoltraOS featuring Wayland zero-latency compositor and Wine Windows .exe compatibility
          - Deep-dive technical specifications including thermal cooling, 100Wh battery, side-firing speakers, and IR face unlock
 
 ## VoltraOS Boot Sequence
 The real power-on experience of VoltraOS, built into `Voltramax/VoltraOS_Builder` and running in two stages: the Plymouth theme that owns the first seconds after kernel hand-over, then the Qt splash that owns the rest.
           FEATURES
-          - Spec-exact 2.8 s timeline: 0.2 s black flash → glitch rainbow X logo snapping in → "VoltraOS" wordmark fading in below → lightning radiating outward → hand-off
+          - Spec-exact 2.8 s timeline: 0.2 s black flash â†’ glitch rainbow X logo snapping in â†’ "VoltraOS" wordmark fading in below â†’ lightning radiating outward â†’ hand-off
           - `boot_sequence/voltra.script` draws the Plymouth stage from sprites (glow, three lightning strikes, wordmark, full-frame sky flash) with a deterministic frame counter, so the animation is identical on every boot
           - `boot_sequence/make-boot-art.ps1` generates that artwork with GDI+ (radial glow, forked lightning polylines, tracked wordmark, flash sheet) and syncs the real Xakteir X from `src/app/favicon.ico`
           - `desktop_environment/Core/BootSplash.qml` renders the same sequence in Qt: Canvas-driven chromatic split, rainbow tint, slice tearing, radial glow, full-screen lightning Canvas with shockwave rings
-          - Hand-off is real state, not a hardcoded jump: `OOBEManager.firstBoot` reads the persisted `oobe/completed` flag, so first boot opens OOBE and every boot after that opens the lock screen
+          - Hand-off is real state, not a hardcoded jump: `VoltraSystem.firstBoot` (the shared backend in `platform/VoltraSystem.cpp`, renamed from `OOBEManager`) reads the persisted `oobe/completed` flag, so first boot opens OOBE and every boot after that opens the lock screen
           - OOBE completion now starts a desktop session instead of `Qt.quit()`, which used to tear down the display server the moment setup finished
+
+## VoltraOS Desktop
+The VoltraOS desktop shell itself: `desktop_environment` builds a single `VoltraOS.exe` (Qt 6.12 MinGW) from the frozen `Core/main.cpp`, the `DesktopDaemon` bridge, and the app backends behind `Desktop.qml`.
+           FEATURES
+           - Centre clock, mouse parallax (transform Translate + Behavior, never manual x/y on anchored items), live Open-Meteo weather wallpaper layer, and a universal search model across installed apps
+           - `Apps/Chat/AES256.{h,cpp}` replaces OpenSSL: self-contained AES-256-CBC (FIPS-197 key schedule, SP800-38A CBC, PKCS#7) verified against NIST FIPS-197 C.3 and SP 800-38A F.2.5 known-answer vectors, 14/14 tests passing
+           - Real filesystem I/O in `VoltraFileSystemModel` (list/read/write/mkdir/remove plus an honest extension-scan for Xak AI organize) and a real local WebSocket sync server in `XakChatService` on ws://localhost:8080 with validated JSON chat frames
+           - Qt 6.12 ships no Qt WebEngine for Windows, so the browser fails honestly with Qt's own module-not-found instead of faking a renderer
+           - Full build links clean: 27 objects + 51-entry qrc into `VoltraOS.exe` (8.4 MB, 2026-10-28)
+           - Volt Shell window management landed 2026-11-06 (shell-side; exe link waits on Apps/Mail fixes): real `AppWindow.qml` frame for Item-rooted apps (drag/shake-to-minimise/8 resize zones/snap/PiP/open-close icon-scale animations), one shared ratio table (`SnapSlotLibrary.js`) behind the 6 Smart Snap layouts + edge ghosts, `AltTabOverlay.qml` registry switcher (browser group states verbatim that no tab list exists without the web engine), `WorkspacesPane.qml` four-workspace overview with live `ShaderEffectSource` captures, OS-wide picture-in-picture broker (3-seat cap), `QuickLookPanel.qml` reading the real Files selection via `VoltraDaemon.fileSystem`, top-edge `NotificationsPanel.qml` fed by real toasts, and Console Mode (`ConsoleMode.qml`, Ctrl+Shift+C) driving the real GameHub catalog through the real `GameAggregatorService`
+           - Real OS-power services behind CONSTANT daemon properties: `Core/DisplayService` (true DEVMODE adaptive refresh 60 Hz battery / max AC with closest-supported fallback, Volt Turbo = real High-Performance scheme + processor-boost index 2 via powrprof, Travel Mode = real Power Saver scheme, LED mirrors turboActive with the verbatim no-LED-API status), `Core/VaultService` (Secure Folder: AES-256 vault, PIN never stored - 600 Sha3_256 folds derive the key and a verifier blob proves it, items on real disk, auto-lock + wipe), `Core/PresenceService` (Smart Sleep: real QMediaDevices camera frame-diff presence detection with `SetSuspendState`; webcam-absent machines state it) - full placement + status table in `Addme.md` Â§G
+           - Volt Shell batch 2 landed 2026-11-07 (shell-side; exe link still waits on Apps/Mail fixes): Notification Centre (`Core/NotificationCentre.qml` - grouped stacks, smart prioritisation, inline reply through the real `VoltraDaemon.processXakCommand`, meeting accept/decline + family approvals that mutate the real history, scheduled Do-Not-Disturb with midnight-crossing windows persisted in the engine), Control Centre (`Core/ControlCentre.qml`, Ctrl+Alt+K - six real tiles share the grid with five verbatim "Not supported on this build" tiles), Live Activities (`Core/LiveActivitiesPanel.qml` + the registerActivity/updateActivity/finishActivity provider API fed by real game telemetry and real vault extractions), privacy dots (`Core/PrivacyIndicatorsLayer.qml` - camera lit only while PresenceService really runs the camera, mic only while XakChatService records, location only during a real weather lookup), Now Playing (`Core/NowPlayingWidget.qml` on the real `SoundService` media surface), real screenshots (`contentItem.grabToImage` into the user's real Pictures directory) and one screen blanket shared by night mode and brightness
+           - `Core/SystemMetricsService` behind `VoltraDaemon.metrics`: real `GetIfTable2` network deltas (download/upload, EMA-smoothed) and `GetSystemPowerStatus` battery with a self-measured drain-rate runtime estimate that honestly reports "unknown" until it has measured (full placement + status in `Addme.md` §H)
+           - Settings desktop app overhauled 2026-11-07: `Core/Settings/SystemSettings.qml` (~3160 lines) grew a WORKING search (a 95-entry index of every page and control, live results, honest no-match state), 11 new pages bound to real backends (Account & Xakteir on the real `VoltraSystem` surface, Appearance, Sound, Battery with the real runtime estimate, Keyboard & Input, Family Safety, School Mode, Work Mode, Login & Security, Updates & Recovery with REAL settings snapshots + rollback, About + Developer Options) and a Reset page whose soft/hard/full variants each confirm exactly what they will do before running (full reset also wipes the vault through `VoltraDaemon.vault.wipeVault()`); `Core/Settings/SettingsEngine` now persists every bound key to a real QSettings INI and every lying line of the old settings story (DRM buffers, Wi-Fi 7 PCIe, ALSA/V4L2 kernel bridges, invented hardware specs, fake SSID lists, RING 0 wording, Linux-only scheduler names) has been replaced with live readouts or the honest gap
 
 ## VoltraPlay
 VoltraPlay is a promotional showcase for Voltra's flagship handheld gaming console equipped with OLED display, Hall-effect joysticks, and in-game voice AI integration.
@@ -543,7 +579,7 @@ Xakview is a video streaming and livestreaming platform featuring video playback
          - Creator channel subscription system with video upload notifications and weekly creator challenge banners
 
 ## Knowledge
-Knowledge is an organized, neat knowledge base for Xakteir — a wiki-style app optimized for clarity and search.
+Knowledge is an organized, neat knowledge base for Xakteir â€” a wiki-style app optimized for clarity and search.
          FEATURES
          - Clean article pages with consistent structure (title, summary, sections, references)
          - Fast search and category browsing (Search box + category index)

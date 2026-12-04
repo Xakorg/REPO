@@ -128,6 +128,8 @@ export default function GamesCreatePage() {
         const newBlob = await upload(blobPath, item.file, {
           access: 'public',
           handleUploadUrl: '/api/upload',
+          // The upload route verifies this before minting a write token.
+          headers: { Authorization: `Bearer ${await user.getIdToken()}` },
         });
         
         uploadedCount++;

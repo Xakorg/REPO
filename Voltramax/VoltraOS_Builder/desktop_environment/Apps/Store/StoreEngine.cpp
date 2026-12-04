@@ -222,7 +222,7 @@ bool StoreEngine::parseCatalog(const QByteArray &json)
         item.insert(QStringLiteral("id"), appId);
         item.insert(QStringLiteral("name"), name.isEmpty() ? appNameFromId(appId) : name);
         item.insert(QStringLiteral("publisher"), valueFor(app, {QStringLiteral("origin"), QStringLiteral("remote")}));
-        item.insert(QStringLiteral("description"), valueFor(app, {QStringLiteral("description"), QStringLiteral("summary"})));
+        item.insert(QStringLiteral("description"), valueFor(app, {QStringLiteral("description"), QStringLiteral("summary")}));
         item.insert(QStringLiteral("version"), valueFor(app, {QStringLiteral("version")}));
         item.insert(QStringLiteral("branch"), valueFor(app, {QStringLiteral("branch")}));
         item.insert(QStringLiteral("installed"), installedIds.contains(appId));

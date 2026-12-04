@@ -398,10 +398,11 @@ export function notePlainText(title: string, body: string, format: 'html' | 'md'
           .replace(/<style[\s\S]*?<\/style>/gi, ' ')
           .replace(/<[^>]+>/g, ' ')
           .replace(/&nbsp;/g, ' ')
-          .replace(/&amp;/g, '&')
+          // `&amp;` decoded LAST so `&amp;lt;` does not collapse to `<`.
           .replace(/&lt;/g, '<')
           .replace(/&gt;/g, '>')
           .replace(/&quot;/g, '"')
+          .replace(/&amp;/g, '&')
       : body.replace(/[#*_>`~\[\]()!-]/g, ' ');
   return `${title}\n${stripped}`.replace(/\s+/g, ' ').trim();
 }

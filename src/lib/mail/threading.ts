@@ -163,6 +163,19 @@ export function reconstructThreads(messages: ThreadableInput[]): ReconstructedTh
     const childContainer = makeContainer(child, false);
     const parentContainer = makeContainer(parent, true);
     if (childContainer.parent === parent) return;
+    // Cycle guard: a corrupt or hostile References chain (A points at B while
+    // B already points at A) would leave every container with a parent, so
+    // groupRoots would find no roots and drop the whole conversation. Refuse
+    // the closing edge and let `child` stay a root instead.
+    {
+      let cursor: ContainerId | null = parent;
+      const seen = new Set<ContainerId>();
+      while (cursor !== null && !seen.has(cursor)) {
+        if (cursor === child) return;
+        seen.add(cursor);
+        cursor = containers.get(cursor)?.parent ?? null;
+      }
+    }
     if (childContainer.parent !== null) {
       const old = containers.get(childContainer.parent);
       if (old) old.children = old.children.filter((c) => c !== child);
@@ -244,17 +257,23 @@ export function reconstructThreads(messages: ThreadableInput[]): ReconstructedTh
   const consumed = new Set<string>();
 
   for (const cluster of clusters) {
-    const members = cluster
-      .flatMap((c) => containers.get(c)!.messageIds)
+    // A cluster holds ROOT container keys, but a container only stores its own
+    // message — replies live in their own (non-root) containers. Collecting the
+    // whole subtree here is what puts the replies into the thread; flat-mapping
+    // the roots' `messageIds` directly would emit threads that contain only the
+    // first message and silently drop every reply from counts and ordering.
+    const clusterDocIds = cluster.flatMap((c) => collectClusterDocIds(c, containers));
+    const members = clusterDocIds
       .filter((id) => !consumed.has(id))
       .map((id) => byId.get(id))
       .filter((m): m is ThreadableInput => Boolean(m) && !m.isDeleted);
 
     if (members.length === 0) continue;
 
+    for (const id of clusterDocIds) consumed.add(id);
+
     const rootKey = cluster[0];
     const rootContainer = containers.get(rootKey)!;
-    for (const id of rootContainer.messageIds) consumed.add(id);
 
     members.sort((a, b) => a.sentAt - b.sentAt);
     const rootMessage = members[0];
@@ -400,7 +419,10 @@ export function buildParticipantList(members: ThreadableInput[]): MailAddress[] 
   }
 
   return Array.from(byAddress.entries())
-    .sort((a, b) => (b[1] - a[1]) || a[0].localeCompare(b[0]))
+    // Sort by how often each person wrote, most recent voice first. The counts
+    // map IS the point of this function — subtracting the address objects
+    // themselves would produce NaN and silently fall back to alphabetical.
+    .sort((a, b) => (counts.get(b[0]) ?? 0) - (counts.get(a[0]) ?? 0) || a[0].localeCompare(b[0]))
     .map(([, addr]) => addr);
 }
 

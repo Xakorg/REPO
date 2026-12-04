@@ -322,8 +322,9 @@ const VALID_FOLDERS = new Set(["inbox", "sent", "drafts", "archive", "spam", "tr
 /** Translates one action into the mutation it implies. */
 export function translateAction(action: RuleAction, message: MailMessage, now = Date.now()): RuleMutation | null {
   const value = action.value;
-  // `now` participates in relative snooze presets expressed in minutes.
-  const relativeMs = (minutes: number) => now + minutes * 60000;
+  // `now` is accepted so the signature can grow time-aware actions later; the
+  // snooze case deliberately emits a DURATION, not an absolute wake time.
+  void now;
   switch (action.type) {
     case "moveToFolder": {
       const folder = String(value ?? "archive").toLowerCase();
@@ -348,7 +349,12 @@ export function translateAction(action: RuleAction, message: MailMessage, now = 
       const raw = String(value ?? "3h");
       const preset = SNOOZE_PRESETS[raw];
       const asMinutes = /^(\d+)m(in)?$/.exec(raw);
-      const duration = preset ?? (asMinutes ? relativeMs(Number(asMinutes[1])) : Number(raw));
+      // `durationMs` is always a DURATION, never an absolute wake time. The
+      // minutes form ("45m") must therefore be converted to ms like the presets
+      // — returning `now + n*60000` here would make a consumer that computes
+      // `snoozedUntil = now + durationMs` land in the 2050s, so the message
+      // would never come back to the inbox.
+      const duration = preset ?? (asMinutes ? Number(asMinutes[1]) * 60000 : Number(raw));
       return Number.isFinite(duration) && duration > 0
         ? { kind: "snooze", durationMs: duration, messageId: message.id }
         : null;

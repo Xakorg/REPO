@@ -328,18 +328,20 @@ export class SyncLocalStore {
   async getMetaBatch(keys: string[]): Promise<Record<string, string | null>> {
     const scoped = keys.map((k) => `${this.accountKey}/${k}`);
     const rows = await this.tx([TABLES.meta], 'readonly', async (tx) => {
-      const out: MetaRow[] = [];
+      const out: Array<MetaRow | null> = [];
       for (const k of scoped) {
         const row = (await promisifyRequest(
           this.store(tx, TABLES.meta).get(k) as IDBRequest<MetaRow | undefined>,
         )) as MetaRow | undefined;
-        if (row) out.push(row);
+        // Keep positional alignment with `keys`: a missing row must occupy its
+        // slot, otherwise every later key reads the wrong value.
+        out.push(row ?? null);
       }
       return out;
     });
     const map: Record<string, string | null> = {};
     keys.forEach((k, i) => {
-      map[k] = rows[i] ? rows[i].value : null;
+      map[k] = rows[i] ? rows[i]!.value : null;
     });
     return map;
   }
@@ -606,7 +608,7 @@ export class SyncLocalStore {
       const store = this.store(tx, TABLES.versions);
       const out: VersionRow[] = [];
       if (!store.index('by_doc')) return out;
-      const range = IDBKeyRange.bound([scope, doc, ''], [scope, doc, '￿']);
+      const range = IDBKeyRange.bound([scope, doc], [scope, doc]); // legacy 3-element bound removed: '￿']);
       const found = (await promisifyRequest(
         store.index('by_doc').getAll(range) as IDBRequest<VersionRow[]>,
       )) as VersionRow[];

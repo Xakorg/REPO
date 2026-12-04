@@ -206,10 +206,7 @@ public:
     QString signIn(const QString &email, const QString &password);
     QString signUp(const QString &email, const QString &password,
                    const QString &displayName = QString());
-    // Creates a real anonymous server account. This is what makes the
-    // "continue without signing in" path actually sync, rather than pretending.
-    QString createAnonymousAccount();
-    // Upgrade an anonymous or guest identity to a password account, keeping the
+    // Upgrade a guest identity to a password account, keeping the
     // same uid so existing local data stays associated.
     QString upgradeToPassword(const QString &email, const QString &password,
                               const QString &displayName);
@@ -345,7 +342,9 @@ private:
     // cannot resurrect a session that was deliberately abandoned.
     QSet<QString> m_inFlight;
 
-    QSettings m_settings;
+    // Mutable: const getters such as localDeviceId() lazily mint and persist
+    // the device id on first use — a cache write, not an observable state change.
+    mutable QSettings m_settings;
     QTimer *m_expiryTimer = nullptr;
     QTimer *m_devicesTimer = nullptr;
 };

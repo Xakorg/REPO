@@ -321,6 +321,26 @@ export function middleware(req: NextRequest) {
     return NextResponse.rewrite(new URL(`/everyworld${path}`, req.url));
   }
 
+  // 13.6 Handle Family Control standalone deployment via family.xakteir.com
+  // (Microsoft-Family-Safety-style parental control site for VoltraOS.)
+  // Everything on this host is served from /parental-control; the app
+  // directory stays internal, so xakteir.com/parental-control 404s (see the
+  // subdomain isolation block below) and only this subdomain can reach it.
+  const isFamilyHost =
+    hostname === 'family.xakteir.com' || hostname === 'www.family.xakteir.com' ||
+    hostname.startsWith('family.localhost');
+
+  if (isFamilyHost) {
+    if (path === '/') return NextResponse.rewrite(new URL('/parental-control', req.url));
+    // Already inside the app namespace (deep links from a laptop QR, e.g.
+    // /connect/<token>/VMX1-... rewritten to /parental-control/connect/...):
+    if (path === '/parental-control' || path.startsWith('/parental-control/')) {
+      return NextResponse.next();
+    }
+    // Every other path on this host belongs to the family site.
+    return NextResponse.rewrite(new URL(`/parental-control${path}`, req.url));
+  }
+
   // 14. Redirect paths on xakteir.com to their respective subdomains (only in production)
   const isLocalhost = hostname.includes('localhost') || hostname.includes('127.0.0.1') || hostname.startsWith('192.168.');
   
@@ -403,6 +423,9 @@ export function middleware(req: NextRequest) {
       path === '/microdimension' || path.startsWith('/microdimension/') ||
       path === '/everyworld' || path.startsWith('/everyworld/') ||
       path === '/suite' || path.startsWith('/suite/') ||
+      // Family Control lives only on family.xakteir.com — hitting
+      // xakteir.com/parental-control must be a404, not a redirect.
+      path === '/parental-control' || path.startsWith('/parental-control/') ||
       SUITE_APPS.some(app => path === `/${app}` || path.startsWith(`/${app}/`))
     ) {
       // Rewrite to a non-existent route to trigger Next.js 404 (Hidden from users)

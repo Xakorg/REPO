@@ -145,13 +145,29 @@ export function foldHeader(name: string, value: string): string {
 /* Boundaries                                                                 */
 /* ------------------------------------------------------------------------- */
 
+/** Monotonic sequence for the no-WebCrypto fallback path. */
+let boundarySequence = 0;
+
 /** Cryptographically random boundary, `=_`-prefixed so it never appears in text. */
 export function generateBoundary(seed?: string): string {
   const bytes = new Uint8Array(12);
-  if (seed && typeof crypto !== "undefined" && "getRandomValues" in crypto) {
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
     crypto.getRandomValues(bytes);
+    if (seed) {
+      for (let i = 0; i < bytes.length; i += 1) bytes[i] ^= seed.charCodeAt(i % seed.length) & 0xff;
+    }
   } else {
-    for (let i = 0; i < bytes.length; i += 1) bytes[i] = (i * 37 + 11) & 0xff;
+    // Deterministic fallback (no Web Crypto available). The counter is
+    // essential: two boundaries from the SAME message — the top level and the
+    // nested multipart/related — must never be equal, because a receiver that
+    // sees the nested delimiter identical to the outer one stops at the first
+    // `--boundary--` and silently drops every part after it (all attachments).
+    boundarySequence += 1;
+    const stamp = (Date.now() ^ Math.imul(boundarySequence, 0x9e3779b9)) >>> 0;
+    for (let i = 0; i < bytes.length; i += 1) {
+      const seedByte = seed ? seed.charCodeAt(i % seed.length) : 0;
+      bytes[i] = (i * 37 + 11 + (stamp >>> ((i % 4) * 8)) + seedByte) & 0xff;
+    }
   }
   const hex = bytesToBase64(bytes).replace(/[^A-Za-z0-9]/g, "").slice(0, 24);
   return `=_Xakteir_${hex}`;
@@ -252,7 +268,16 @@ export function buildMimeMessage(input: BuildMimeInput): string {
     for (const att of inline) {
       relatedParts.push(makeAttachmentPart(att, relatedBoundary, true));
     }
-    const relatedChunk = joinParts(relatedBoundary, "multipart/related; type=\"multipart/alternative\"", relatedParts);
+    const relatedChunk = joinParts(
+      relatedBoundary,
+      // The nested chunk becomes the FIRST SEGMENT of the top-level
+      // multipart/mixed, so it must be a complete MIME entity: a
+      // `Content-Type` HEADER line (a bare `multipart/related; ...` line has
+      // no colon, so parsers skip it as malformed) that names its OWN
+      // boundary, otherwise receivers cannot descend into the related part.
+      `Content-Type: multipart/related; type="multipart/alternative"; boundary="${relatedBoundary}"`,
+      relatedParts,
+    );
 
     const mixedParts: string[] = [relatedChunk];
     for (const att of attachments) {
@@ -268,7 +293,12 @@ export function buildMimeMessage(input: BuildMimeInput): string {
         toCrLf(input.embedRawSource),
       );
     }
-    parts.push(joinParts(topBoundary, `multipart/related; type="multipart/mixed"`, mixedParts));
+    // The top level's `Content-Type: multipart/mixed; boundary=...` is already
+    // in `topHeaders`, so the body starts directly at the first delimiter.
+    // Passing a content-type here would prepend a headerless junk line before
+    // `--boundary`, which is a preamble at best and a broken segment header at
+    // worst. `null` emits nothing.
+    parts.push(joinParts(topBoundary, null, mixedParts));
   }
 
   const headerBlock = topHeaders
@@ -305,9 +335,10 @@ function makeAlternativePart(boundary: string, text: string, html: string): stri
   return lines.join("\r\n");
 }
 
-function joinParts(boundary: string, contentType: string, parts: string[]): string {
+function joinParts(boundary: string, contentType: string | null, parts: string[]): string {
   const body = parts.map((p) => (p.startsWith(`--${boundary}`) ? p : `--${boundary}\r\n${p}`)).join("\r\n");
-  return `${contentType}\r\n\r\n${body}\r\n--${boundary}--`;
+  const header = contentType ? `${contentType}\r\n\r\n` : "";
+  return `${header}${body}\r\n--${boundary}--`;
 }
 
 function makeAttachmentPart(att: MailAttachment, boundary: string, inline: boolean): string {
@@ -348,11 +379,14 @@ export function htmlToText(html: string): string {
     .replace(/<a[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, "$2 ($1)")
     .replace(/<[^>]+>/g, "")
     .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
+    // `&amp;` MUST be decoded last: decoding it first would turn the literal
+    // text `&amp;lt;` into `&lt;` and then into `<`, corrupting content that
+    // legitimately contains entity names.
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }

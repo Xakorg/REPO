@@ -12,6 +12,7 @@
 #include "Store/StoreEngine.h"
 #include "Drive/DriveEngine.h"
 #include "Windows/WTLManager.h"
+#include "Mail/MailEngine.h"
 #include "../OOBE_Native/OOBEManager.h"
 #include <QtWebEngineQuick>
 
@@ -66,6 +67,10 @@ int main(int argc, char *argv[])
     
     OOBEManager oobeManager;
     engine.rootContext()->setContextProperty("OOBE", &oobeManager);
+
+    xakteir::mail::MailEngine mailEngine(&engine);
+    engine.rootContext()->setContextProperty("MailEngine", &mailEngine);
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &mailEngine, &xakteir::mail::MailEngine::shutdown);
 
     const QUrl url(QStringLiteral("qrc:/BootSplash.qml"));
 

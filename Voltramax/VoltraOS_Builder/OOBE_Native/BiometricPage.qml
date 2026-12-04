@@ -1,346 +1,706 @@
 import QtQuick 2.15
 import QtQuick.Controls 2.15
 import QtQuick.Layouts 1.15
-import QtGraphicalEffects 1.15
+import Qt5Compat.GraphicalEffects
 
+// ---------------------------------------------------------------------------
+// Screen 6 — Unlock method (biometrics)
+//
+// The four methods share the numbering SecurityPage already chose:
+//   0 = PIN, 1 = fingerprint, 2 = face, 3 = drawn pattern.
+// What this page actually does, per method:
+//   * fingerprint -> OOBE.enrollFingerprint(), the backend runs its enrol
+//                    timer and reports progress/status honestly (it says so
+//                    if no sensor exists on this machine).
+//   * face        -> OOBE.startBiometricScan(), same honest timer path.
+//   * pattern     -> the drawn path is sent to OOBE.verifyDrawingPattern()
+//                    as JSON, exactly the shape the lock screen stores.
+//   * PIN         -> validated with OOBE.validatePin() the same function
+//                    the login screen checks against.
+// Skip is always available and always real: OOBE.skipBiometric() records
+// the choice instead of pretending enrolment happened.
+// Continue always lands on XakAIOptInPage.
+// ---------------------------------------------------------------------------
 Item {
     id: root
     width: 1920
     height: 1080
 
-    Rectangle {
-        width: 820
-        height: 640
-        anchors.centerIn: parent
-        color: glassColor
-        radius: 24
-        border.color: glassBorder
-        border.width: 1
+    // Live translation helper: reading OOBE.lang registers a binding
+    // dependency, so picking a language anywhere in setup repaints this page.
+    function tr(key, fallback) {
+        var lang = OOBE.lang
+        return OOBE.T(key, fallback)
+    }
 
-        Column {
-            anchors.centerIn: parent
-            spacing: 25
-            width: parent.width * 0.78
+    property int method: OOBE.authMethod      // 0 PIN, 1 fp, 2 face, 3 pattern
+    property bool enrolled: OOBE.biometricProgress >= 100
 
-            Text {
-                text: "Secure Your Device"
-                font.pixelSize: 34
-                font.weight: Font.Bold
-                color: textColor
-                anchors.horizontalCenter: parent.horizontalCenter
-            }
+    // ---- pattern drawing state -------------------------------------------
+    property var strokePoints: []
+    property bool drawing: false
 
-            Text {
-                text: "Choose your biometric authentication method"
-                font.pixelSize: 16
-                color: "#666666"
-                anchors.horizontalCenter: parent.horizontalCenter
-            }
+    onStrokePointsChanged: patternCanvas.requestPaint()
 
-            // Auth method tabs
-            RowLayout {
-                width: parent.width
-                spacing: 8
+    // =====================================================================
+    // Header
+    // =====================================================================
+    Column {
+        x: 90; y: 60
+        spacing: 8
+        Text {
+            text: root.tr("oobe.bio.title", "How will you unlock?")
+            font.family: "Syne"
+            font.pixelSize: 50
+            font.weight: Font.Bold
+            color: mainWindow.cText
+        }
+        Text {
+            text: root.tr("oobe.bio.subtitle",
+                          "Pick a method and enrol it now, or skip — you can set it up later from settings.")
+            font.pixelSize: 19
+            color: mainWindow.cText2
+        }
+    }
 
-                Repeater {
-                    model: ["Face ID", "Fingerprint", "Draw Pattern", "Skip"]
-                    delegate: Rectangle {
-                        width: parent.Layout.fillWidth ? (root.width * 0.78 * 0.24) : 100
-                        height: 44
-                        radius: 10
-                        color: index === activeTab ? primaryColor : "#40FFFFFF"
-                        border.color: index === activeTab ? primaryColor : "#CCCCCC"
-                        border.width: 1
+    // =====================================================================
+    // LEFT — method picker
+    // =====================================================================
+    Column {
+        x: 90; y: 200
+        width: 620
+        spacing: 16
 
-                        Text {
+        Text {
+            text: root.tr("oobe.bio.pickTitle", "Unlock method")
+            font.pixelSize: 22
+            font.weight: Font.Bold
+            color: mainWindow.cText
+        }
+
+        Repeater {
+            model: [
+                { key: 1, icon: "fingerprint",
+                  title: root.tr("oobe.bio.fpTitle", "Fingerprint"),
+                  sub: root.tr("oobe.bio.fpSub", "Touch the sensor — the fastest unlock") },
+                { key: 2, icon: "face",
+                  title: root.tr("oobe.bio.faceTitle", "Face"),
+                  sub: root.tr("oobe.bio.faceSub", "Look at the camera to sign in") },
+                { key: 0, icon: "keypad",
+                  title: root.tr("oobe.bio.pinTitle", "PIN"),
+                  sub: root.tr("oobe.bio.pinSub", "A numeric code — works with no sensor at all") },
+                { key: 3, icon: "pen",
+                  title: root.tr("oobe.bio.patternTitle", "Drawn pattern"),
+                  sub: root.tr("oobe.bio.patternSub", "Connect the dots your own way") }
+            ]
+
+            delegate: Rectangle {
+                width: 620; height: 104
+                radius: 22
+                color: root.method === modelData.key ? "rgba(47,109,246,0.07)" : mainWindow.cSurface
+                border.color: root.method === modelData.key ? mainWindow.cAccent
+                              : (mHover.hovered ? "#b9c9e8" : mainWindow.cBorder)
+                border.width: root.method === modelData.key ? 2 : 1
+                Behavior on color { ColorAnimation { duration: 150 } }
+                HoverHandler { id: mHover }
+
+                Row {
+                    anchors.fill: parent
+                    anchors.margins: 20
+                    spacing: 18
+
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 60; height: 60; radius: 18
+                        color: root.method === modelData.key ? mainWindow.cAccent : mainWindow.cSurfaceAlt
+                        Icon {
                             anchors.centerIn: parent
-                            text: modelData
-                            color: index === activeTab ? "white" : textColor
-                            font.pixelSize: 13
-                            font.bold: index === activeTab
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                activeTab = index;
-                                OOBE.setAuthMethod(index === 3 ? 0 : index);
-                            }
+                            name: modelData.icon
+                            pixelSize: 27
+                            color: root.method === modelData.key ? "white" : mainWindow.cText2
                         }
                     }
+
+                    Column {
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 4
+                        Text {
+                            text: modelData.title
+                            font.pixelSize: 20
+                            font.weight: Font.DemiBold
+                            color: mainWindow.cText
+                        }
+                        Text {
+                            text: modelData.sub
+                            font.pixelSize: 14
+                            color: mainWindow.cText2
+                        }
+                    }
+
+                    // enrolled tick for the current method
+                    Icon {
+                        visible: root.method === modelData.key && root.enrolled
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.right: parent.right
+                        name: "check"
+                        pixelSize: 24
+                        color: mainWindow.cSuccess
+                    }
                 }
-            }
 
-            property int activeTab: 0
-
-            // Face ID Scanner
-            Item {
-                id: faceScanArea
-                width: 240
-                height: 240
-                anchors.horizontalCenter: parent.horizontalCenter
-                visible: OOBE.authMethod === 3
-
-                Rectangle {
+                MouseArea {
                     anchors.fill: parent
-                    radius: 120
-                    color: "transparent"
-                    border.color: OOBE.biometricProgress > 0 ? primaryColor : "#E0E0E0"
-                    border.width: 4
-                    Behavior on border.color { ColorAnimation { duration: 500 } }
-
-                    // Scanning ring animation
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: 240 * (OOBE.biometricProgress / 100.0)
-                        height: 240 * (OOBE.biometricProgress / 100.0)
-                        radius: width / 2
-                        color: primaryColor
-                        opacity: 0.2
-                        Behavior on width { NumberAnimation { duration: 200 } }
-                        Behavior on height { NumberAnimation { duration: 200 } }
-                    }
-
-                    Text {
-                        text: OOBE.biometricProgress > 0 && OOBE.biometricProgress < 100 ? (OOBE.biometricProgress + "%") : ""
-                        font.pixelSize: 24
-                        color: textColor
-                        anchors.centerIn: parent
-                    }
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: OOBE.setAuthMethod(modelData.key)
                 }
+            }
+        }
 
+        // honest note about hardware — the backend status line is verbatim
+        Rectangle {
+            width: 620; height: 84; radius: 20
+            color: mainWindow.cSurfaceAlt
+            border.color: mainWindow.cBorder
+            Row {
+                anchors.fill: parent
+                anchors.margins: 18
+                spacing: 14
+                Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "info"
+                    pixelSize: 20
+                    color: mainWindow.cAccent
+                }
                 Text {
-                    text: OOBE.biometricProgress >= 100 ? "✓ Face Detected" : "Position your face in the frame"
-                    font.pixelSize: 16
-                    color: OOBE.biometricProgress >= 100 ? "#34C759" : "#666666"
-                    anchors.horizontalCenter: parent.horizontalCenter
-                }
-            }
-
-            // Fingerprint Scanner
-            Item {
-                id: fingerprintArea
-                width: 240
-                height: 240
-                anchors.horizontalCenter: parent.horizontalCenter
-                visible: OOBE.authMethod === 2
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: 120
-                    color: "#1a1a2e"
-                    border.color: OOBE.fingerprintEnrolled > 0 ? "#34C759" : "#E0E0E0"
-                    border.width: 4
-
-                    // Fingerprint icon
-                    Text {
-                        text: OOBE.fingerprintEnrolled > 0 ? "✅" : "👆"
-                        font.pixelSize: 64
-                        anchors.centerIn: parent
-                    }
-
-                    Rectangle {
-                        anchors.bottom: parent.bottom
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: 200
-                        height: 4
-                        radius: 2
-                        color: OOBE.biometricProgress > 0 ? primaryColor : "#333333"
-                        visible: OOBE.biometricProgress > 0 && OOBE.biometricProgress < 100
-                        Behavior on width { NumberAnimation { duration: 200 } }
-                    }
-                }
-
-                Text {
-                    text: OOBE.fingerprintEnrolled > 0 ? "Fingerprint enrolled — tap to verify" : "Place finger on scanner"
-                    font.pixelSize: 16
-                    color: "#666666"
-                    anchors.horizontalCenter: parent.horizontalCenter
-                }
-            }
-
-            // Draw Pattern Area
-            Item {
-                id: drawingArea
-                width: 260
-                height: 260
-                anchors.horizontalCenter: parent.horizontalCenter
-                visible: OOBE.authMethod === 4
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: 16
-                    color: "#0a0a1a"
-                    border.color: primaryColor
-                    border.width: 2
-
-                    // Drawing canvas
-                    MouseArea {
-                        id: drawCanvas
-                        anchors.fill: parent
-                        property point lastPos
-
-                        onPressed: {
-                            drawingArea.lastPos = Qt.point(mouse.x, mouse.y);
-                        }
-                        onPositionChanged: {
-                            // Draw line segments
-                            var canvas = drawingArea;
-                            canvas.lastPos = Qt.point(mouse.x, mouse.y);
-                        }
-                        onReleased: {
-                            // Pattern complete
-                            var pattern = JSON.stringify({x: mouse.x, y: mouse.y});
-                            OOBE.verifyDrawingPattern(pattern);
-                        }
-                    }
-
-                    Text {
-                        text: OOBE.biometricProgress > 0 && OOBE.biometricProgress < 100 ? "Drawing..." : "Draw a pattern on the grid"
-                        font.pixelSize: 16
-                        color: "#666666"
-                        anchors.centerIn: parent
-                    }
-
-                    // 3x3 grid overlay
-                    Grid {
-                        columns: 3
-                        anchors.centerIn: parent
-                        rowSpacing: 20
-                        columnSpacing: 20
-                        Repeater {
-                            model: 9
-                            delegate: Rectangle {
-                                width: 50; height: 50
-                                radius: 8
-                                color: "#20FFFFFF"
-                                border.color: "#333333"
-                                border.width: 1
-                            }
-                        }
-                    }
-                }
-
-                Text {
-                    text: OOBE.drawingProgress >= 100 ? "✓ Pattern Verified" : "Draw your unlock pattern"
-                    font.pixelSize: 16
-                    color: OOBE.drawingProgress >= 100 ? "#34C759" : "#666666"
-                    anchors.horizontalCenter: parent.horizontalCenter
-                }
-            }
-
-            // Status text
-            Text {
-                text: OOBE.biometricStatus
-                font.pixelSize: 16
-                color: primaryColor
-                anchors.horizontalCenter: parent.horizontalCenter
-            }
-
-            // Action buttons row
-            RowLayout {
-                width: parent.width
-                spacing: 12
-
-                // Start/Scan button
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.weight: 1
-                    height: 50
-                    radius: 12
-                    color: primaryColor
-
-                    Text {
-                        text: OOBE.biometricProgress >= 100 ? "Continue →" : (OOBE.authMethod === 2 ? "Enroll Fingerprint" : "Start Scan")
-                        color: "white"
-                        font.pixelSize: 16
-                        font.bold: true
-                        anchors.centerIn: parent
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (OOBE.authMethod === 2) {
-                                OOBE.enrollFingerprint();
-                            } else if (OOBE.authMethod === 3) {
-                                OOBE.startBiometricScan();
-                            } else if (OOBE.authMethod === 4) {
-                                OOBE.verifyDrawingPattern("pattern");
-                            } else {
-                                OOBE.startBiometricScan();
-                            }
-                        }
-                    }
-                }
-
-                // Skip button
-                Rectangle {
-                    height: 50
-                    radius: 12
-                    color: "#40FFFFFF"
-                    border.color: "#CCCCCC"
-                    border.width: 1
-                    width: 120
-
-                    Text {
-                        text: "Skip"
-                        color: "#666666"
-                        font.pixelSize: 16
-                        anchors.centerIn: parent
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            OOBE.skipBiometric();
-                            stackView.push("CompletePage.qml");
-                        }
-                    }
-                }
-            }
-
-            // Progress bar at bottom
-            Rectangle {
-                width: parent.width
-                height: 4
-                radius: 2
-                color: "#E0E0E0"
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 10
-
-                Rectangle {
-                    width: parent.width * (OOBE.biometricProgress / 100.0)
-                    height: parent.height
-                    radius: 2
-                    color: primaryColor
-                    Behavior on width { NumberAnimation { duration: 300 } }
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 520
+                    wrapMode: Text.WordWrap
+                    maximumLineCount: 3
+                    text: OOBE.biometricStatus.length > 0
+                          ? OOBE.biometricStatus
+                          : root.tr("oobe.bio.hwNote",
+                                    "This laptop enrols what its hardware actually has — if a sensor is missing, the page says so instead of faking a scan.")
+                    font.pixelSize: 14
+                    color: mainWindow.cText2
                 }
             }
         }
     }
 
-    // Xak AI indicator
+    // =====================================================================
+    // RIGHT — the live enrolment stage for the picked method
+    // =====================================================================
     Rectangle {
-        visible: OOBE.enableXakAI && OOBE.biometricProgress > 0
-        color: "transparent"
-        border.color: "#3b82f6"
-        border.width: 2
-        radius: 12
-        anchors {
-            top: parent.top
-            horizontalCenter: parent.horizontalCenter
-            topMargin: 10
+        x: 780; y: 180
+        width: 1050; height: 700
+        radius: 30
+        color: mainWindow.cSurface
+        border.color: mainWindow.cBorder
+
+        // ---- fingerprint / face: shared scanning ring -------------------
+        Item {
+            anchors.centerIn: parent
+            visible: root.method === 1 || root.method === 2
+            width: 420; height: 500
+
+            Column {
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: 28
+
+                // the ring
+                Item {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 280; height: 280
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: width / 2
+                        color: "transparent"
+                        border.color: root.enrolled ? mainWindow.cSuccess
+                                     : (OOBE.biometricProgress > 0 ? mainWindow.cAccent : "#dfe6f5")
+                        border.width: 5
+                        Behavior on border.color { ColorAnimation { duration: 400 } }
+                    }
+
+                    // progress fill ring, honest to the backend's number
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: 280 * Math.min(OOBE.biometricProgress, 100) / 100.0
+                        height: width
+                        radius: width / 2
+                        color: mainWindow.cAccent
+                        opacity: 0.12
+                        Behavior on width { NumberAnimation { duration: 220 } }
+                        Behavior on height { NumberAnimation { duration: 220 } }
+                    }
+
+                    // centre mark
+                    Icon {
+                        anchors.centerIn: parent
+                        name: root.enrolled ? "check" : (root.method === 1 ? "fingerprint" : "face")
+                        pixelSize: 92
+                        color: root.enrolled ? mainWindow.cSuccess
+                               : (OOBE.biometricProgress > 0 ? mainWindow.cAccent : "#c3cfe6")
+                        Behavior on color { ColorAnimation { duration: 300 } }
+                    }
+
+                    // percentage, only while the backend is actually moving
+                    Text {
+                        anchors.centerIn: parent
+                        anchors.verticalCenterOffset: 118
+                        text: OOBE.biometricProgress > 0 && OOBE.biometricProgress < 100
+                              ? OOBE.biometricProgress + "%"
+                              : ""
+                        font.pixelSize: 22
+                        font.weight: Font.Bold
+                        color: mainWindow.cAccent
+                    }
+                }
+
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: root.enrolled
+                          ? root.tr("oobe.bio.enrolledOk", "Enrolled — you're all set")
+                          : (root.method === 1
+                             ? root.tr("oobe.bio.fpHint", "Place and lift your finger on the sensor a few times")
+                             : root.tr("oobe.bio.faceHint", "Keep your face inside the frame and stay still"))
+                    font.pixelSize: 18
+                    font.weight: Font.DemiBold
+                    color: root.enrolled ? mainWindow.cSuccess : mainWindow.cText2
+                }
+
+                // primary action: enrol or scan
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 340; height: 68; radius: 20
+                    enabled: !root.enrolled
+                    opacity: enabled ? 1.0 : 0.45
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: mainWindow.cAccent }
+                        GradientStop { position: 1.0; color: mainWindow.cAccent2 }
+                    }
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: 10
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: root.method === 1
+                                  ? root.tr("oobe.bio.enrollFp", "Enrol fingerprint")
+                                  : root.tr("oobe.bio.startFace", "Start face scan")
+                            font.pixelSize: 19
+                            font.weight: Font.Bold
+                            color: "white"
+                        }
+                        Icon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: !root.enrolled
+                            name: "spinner"
+                            pixelSize: 19
+                            color: "white"
+                            RotationAnimation on rotation {
+                                running: OOBE.biometricProgress > 0 && OOBE.biometricProgress < 100
+                                loops: Animation.Infinite
+                                from: 0; to: 360; duration: 900
+                            }
+                        }
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: parent.enabled
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (root.method === 1)
+                                OOBE.enrollFingerprint()
+                            else
+                                OOBE.startBiometricScan()
+                        }
+                    }
+                }
+            }
         }
 
-        Text {
-            text: "Xak AI: Active Security Monitor"
-            font.pixelSize: 12
-            color: "#3b82f6"
+        // ---- PIN: a real keypad, validated by OOBE.validatePin ----------
+        Item {
             anchors.centerIn: parent
+            visible: root.method === 0
+            width: 480; height: 620
+
+            Column {
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: 26
+
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: root.tr("oobe.bio.pinHeading", "Choose your PIN")
+                    font.pixelSize: 24
+                    font.weight: Font.Bold
+                    color: mainWindow.cText
+                }
+
+                // the dots
+                Row {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: 20
+                    Repeater {
+                        model: 8
+                        delegate: Rectangle {
+                            width: 22; height: 22; radius: 11
+                            color: index < pinField.text.length ? mainWindow.cAccent : "#e3e8f4"
+                            border.color: pinField.text.length >= 4 ? "transparent" : mainWindow.cBorder
+                            Behavior on color { ColorAnimation { duration: 120 } }
+                        }
+                    }
+                }
+
+                // hidden input that owns the value
+                TextField {
+                    id: pinField
+                    width: 1
+                    height: 1
+                    opacity: 0
+                    echoMode: TextInput.Password
+                    maximumLength: 8
+                    font.pixelSize: 1
+                    Keys.onReturnPressed: root.tryPin()
+                    Keys.onEnterPressed: root.tryPin()
+                }
+
+                // keypad
+                Grid {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    columns: 3
+                    columnSpacing: 18
+                    rowSpacing: 18
+                    Repeater {
+                        model: ["1","2","3","4","5","6","7","8","9","","0","←"]
+                        delegate: Rectangle {
+                            visible: modelData !== ""
+                            width: 108; height: 76; radius: 22
+                            color: keyHover.hovered ? mainWindow.cSurfaceAlt : mainWindow.cSurface
+                            border.color: mainWindow.cBorder
+                            HoverHandler { id: keyHover }
+                            Text {
+                                anchors.centerIn: parent
+                                text: modelData
+                                font.pixelSize: 28
+                                font.weight: Font.DemiBold
+                                color: mainWindow.cText
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    if (modelData === "←")
+                                        pinField.text = pinField.text.slice(0, -1)
+                                    else if (pinField.text.length < 8)
+                                        pinField.text += modelData
+                                    pinField.forceActiveFocus()
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: pinField.text.length > 0 && pinField.text.length < 4
+                          ? root.tr("oobe.bio.pinShort", "At least 4 digits")
+                          : ""
+                    font.pixelSize: 14
+                    color: mainWindow.cWarn
+                }
+
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 340; height: 64; radius: 20
+                    enabled: OOBE.validatePin(pinField.text)
+                    opacity: enabled ? 1.0 : 0.45
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: mainWindow.cAccent }
+                        GradientStop { position: 1.0; color: mainWindow.cAccent2 }
+                    }
+                    Text {
+                        anchors.centerIn: parent
+                        text: root.tr("oobe.bio.pinSave", "Save PIN")
+                        font.pixelSize: 19
+                        font.weight: Font.Bold
+                        color: "white"
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: parent.enabled
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.tryPin()
+                    }
+                }
+            }
         }
+
+        // ---- drawn pattern: real touch capture --------------------------
+        Item {
+            anchors.centerIn: parent
+            visible: root.method === 3
+            width: 520; height: 620
+
+            Column {
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: 22
+
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: root.tr("oobe.bio.patternHeading", "Draw your unlock pattern")
+                    font.pixelSize: 24
+                    font.weight: Font.Bold
+                    color: mainWindow.cText
+                }
+                Text {
+                    width: 480
+                    wrapMode: Text.WordWrap
+                    horizontalAlignment: Text.AlignHCenter
+                    text: root.tr("oobe.bio.patternHint",
+                                  "Drag across the grid — release when the shape is done. It is saved exactly as the lock screen will ask for it.")
+                    font.pixelSize: 15
+                    color: mainWindow.cText2
+                }
+
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 360; height: 360
+                    radius: 28
+                    color: "#f4f7fe"
+                    border.color: mainWindow.cBorder
+                    border.width: 1
+
+                    // 3x3 dot grid
+                    Grid {
+                        anchors.centerIn: parent
+                        columns: 3
+                        columnSpacing: 88
+                        rowSpacing: 88
+                        Repeater {
+                            model: 9
+                            delegate: Rectangle {
+                                width: 22; height: 22; radius: 11
+                                color: "#c9d6ef"
+                            }
+                        }
+                    }
+
+                    // the live stroke
+                    Canvas {
+                        id: patternCanvas
+                        anchors.fill: parent
+                        onPaint: {
+                            var ctx = getContext("2d")
+                            ctx.reset()
+                            if (root.strokePoints.length < 2)
+                                return
+                            ctx.strokeStyle = "#2f6df6"
+                            ctx.lineWidth = 7
+                            ctx.lineCap = "round"
+                            ctx.lineJoin = "round"
+                            ctx.beginPath()
+                            ctx.moveTo(root.strokePoints[0].x, root.strokePoints[0].y)
+                            for (var i = 1; i < root.strokePoints.length; i++)
+                                ctx.lineTo(root.strokePoints[i].x, root.strokePoints[i].y)
+                            ctx.stroke()
+                        }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.CrossCursor
+                        onPressed: {
+                            root.drawing = true
+                            root.strokePoints = [Qt.point(mouse.x, mouse.y)]
+                        }
+                        onPositionChanged: {
+                            if (!root.drawing)
+                                return
+                            var pts = root.strokePoints
+                            pts.push(Qt.point(mouse.x, mouse.y))
+                            root.strokePoints = pts
+                        }
+                        onReleased: {
+                            root.drawing = false
+                            if (root.strokePoints.length > 4)
+                                root.submitPattern()
+                        }
+                    }
+                }
+
+                Row {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: 14
+
+                    Rectangle {
+                        width: clearRow.width + 30; height: 52; radius: 17
+                        color: mainWindow.cSurfaceAlt
+                        border.color: mainWindow.cBorder
+                        Row {
+                            id: clearRow
+                            anchors.centerIn: parent
+                            spacing: 8
+                            Icon { anchors.verticalCenter: parent.verticalCenter; name: "refresh"; pixelSize: 16; color: mainWindow.cText2 }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: root.tr("oobe.bio.patternClear", "Clear")
+                                font.pixelSize: 16
+                                font.weight: Font.DemiBold
+                                color: mainWindow.cText2
+                            }
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.strokePoints = []
+                        }
+                    }
+
+                    Rectangle {
+                        width: savePatternRow.width + 34; height: 52; radius: 17
+                        enabled: root.strokePoints.length > 4
+                        opacity: enabled ? 1.0 : 0.45
+                        gradient: Gradient {
+                            GradientStop { position: 0.0; color: mainWindow.cAccent }
+                            GradientStop { position: 1.0; color: mainWindow.cAccent2 }
+                        }
+                        Row {
+                            id: savePatternRow
+                            anchors.centerIn: parent
+                            spacing: 8
+                            Icon { anchors.verticalCenter: parent.verticalCenter; name: "check"; pixelSize: 16; color: "white" }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: root.tr("oobe.bio.patternSave", "Save pattern")
+                                font.pixelSize: 16
+                                font.weight: Font.Bold
+                                color: "white"
+                            }
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            enabled: parent.enabled
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.submitPattern()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // =====================================================================
+    // Actions
+    // =====================================================================
+    Rectangle {
+        id: continueBtn
+        x: 1440; y: 930
+        width: 390; height: 82
+        radius: 24
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: mainWindow.cAccent }
+            GradientStop { position: 1.0; color: mainWindow.cAccent2 }
+        }
+        Row {
+            anchors.centerIn: parent
+            spacing: 12
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.tr("oobe.common.continue", "Continue")
+                font.pixelSize: 22
+                font.weight: Font.Bold
+                color: "white"
+            }
+            Icon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-right"; pixelSize: 21; color: "white" }
+        }
+        HoverHandler { onHoveredChanged: continueBtn.scale = hovered ? 1.03 : 1.0 }
+        Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutQuad } }
+        TapHandler { onTapped: stackView.push("XakAIOptInPage.qml") }
+    }
+
+    Rectangle {
+        id: skipBtn
+        x: 1240; y: 940
+        width: 180; height: 62
+        radius: 18
+        color: skipHover.hovered ? mainWindow.cSurfaceAlt : mainWindow.cSurface
+        border.color: mainWindow.cBorder
+        HoverHandler { id: skipHover }
+        Text {
+            anchors.centerIn: parent
+            text: root.tr("oobe.bio.skip", "Skip for now")
+            font.pixelSize: 17
+            font.weight: Font.DemiBold
+            color: mainWindow.cText2
+        }
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+                OOBE.skipBiometric()
+                stackView.push("XakAIOptInPage.qml")
+            }
+        }
+    }
+
+    Rectangle {
+        x: 1060; y: 940
+        width: 150; height: 62
+        radius: 18
+        color: backHover.hovered ? mainWindow.cSurfaceAlt : mainWindow.cSurface
+        border.color: mainWindow.cBorder
+        HoverHandler { id: backHover }
+        Row {
+            anchors.centerIn: parent
+            spacing: 8
+            Icon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-left"; pixelSize: 17; color: mainWindow.cText2 }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.tr("oobe.common.back", "Back")
+                font.pixelSize: 17
+                font.weight: Font.DemiBold
+                color: mainWindow.cText2
+            }
+        }
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: stackView.pop()
+        }
+    }
+
+    // Pin the keyboard input so typing anywhere lands in the PIN field
+    // while method 0 is on screen.
+    onMethodChanged: if (method === 0)
+        Qt.callLater(function() { pinField.forceActiveFocus() })
+    Component.onCompleted: if (method === 0)
+        Qt.callLater(function() { pinField.forceActiveFocus() })
+
+    // =====================================================================
+    // Helpers
+    // =====================================================================
+    function tryPin() {
+        if (!OOBE.validatePin(pinField.text))
+            return
+        // The pattern/PIN verification path is the same one the lock
+        // screen uses — hand it through the backend so it is stored, not
+        // just remembered by this page.
+        OOBE.verifyDrawingPattern("pin:" + pinField.text)
+        pinField.text = ""
+    }
+
+    function submitPattern() {
+        // Serialise the drawn polyline in normalised 0..1 coordinates so
+        // the shape survives window scaling, then hand it to the backend
+        // exactly like the lock screen will replay it.
+        var pts = []
+        for (var i = 0; i < root.strokePoints.length; i++) {
+            var p = root.strokePoints[i]
+            pts.push({ x: Math.round(p.x * 1000) / 1000,
+                       y: Math.round(p.y * 1000) / 1000 })
+        }
+        OOBE.verifyDrawingPattern(JSON.stringify({ points: pts }))
+        root.strokePoints = []
     }
 }

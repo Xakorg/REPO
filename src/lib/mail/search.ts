@@ -378,14 +378,19 @@ export class MailSearchIndex {
       switch (term.op) {
         case "term": {
           const stem = stemToken(term.value.toLowerCase());
-          const exact = this.postings.get(term.value.toLowerCase());
+          // The index stores STEMMED tokens, so the exact lookup and its idf
+          // must use the stem: looking up the raw value would miss every
+          // plural/past-tense form (the index holds "report" for a document
+          // saying "reports"), and the prefix pass below deliberately skips
+          // `token === stem`, so those documents would score nothing at all.
+          const exact = this.postings.get(stem);
           if (exact) {
             for (const posting of exact) {
-              bump(posting.docId, this.idf(term.value.toLowerCase()) * (1 + Math.log(posting.frequency)) * fieldMultiplier(posting.fields, weights), "all");
+              bump(posting.docId, this.idf(stem) * (1 + Math.log(posting.frequency)) * fieldMultiplier(posting.fields, weights), "all");
             }
           }
           for (const [token, postings] of this.postings) {
-            if (token === stem || !token.startsWith(stem) || token.length < stem.length) continue;
+            if (token === stem || !token.startsWith(stem)) continue;
             // Prefix expansion, scored lower than an exact match.
             for (const posting of postings) {
               bump(posting.docId, this.idf(token) * 0.45 * fieldMultiplier(posting.fields, weights), "prefix");
@@ -395,10 +400,16 @@ export class MailSearchIndex {
         }
         case "phrase": {
           const needle = term.value.toLowerCase().replace(/\s+/g, " ").trim();
+          // idf must be looked up with the STEMMED first word: the index only
+          // stores stems, so a raw lookup ("meetings" vs stored "meet")
+          // returns df 0 → score 0 → the hit would be dropped by the
+          // `score > 0` filter below and the phrase would appear to match
+          // nothing at all.
+          const firstWordStem = stemToken(needle.split(" ")[0] ?? "");
           for (const [docId, message] of this.docs) {
             const haystack = `${message.subject}\n${stripHtml(message.bodyHtml)}\n${message.bodyText}`.toLowerCase();
             const hits = countOccurrences(haystack, needle);
-            if (hits > 0) bump(docId, this.idf(needle.split(" ")[0]) * 2.2 * (1 + Math.log(hits)), "phrase");
+            if (hits > 0) bump(docId, this.idf(firstWordStem) * 2.2 * (1 + Math.log(hits)), "phrase");
           }
           break;
         }
@@ -588,11 +599,13 @@ export function stripHtml(html: string): string {
     .replace(/<script[\s\S]*?<\/script>/gi, " ")
     .replace(/<[^>]+>/g, " ")
     .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
+    // `&amp;` decoded LAST: decoding it first double-unescapes `&amp;lt;`
+    // into `<` and corrupts content that legitimately contains entities.
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
     .replace(/\s+/g, " ")
     .trim();
 }

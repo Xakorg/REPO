@@ -285,7 +285,7 @@ export function renderPreview(
   const declared = new Set(template.mergeFields ?? []);
   const used = extractMergeFields(template.subject, template.bodyText, template.bodyHtml);
   const unresolved = used.filter((field) => {
-    if (RAW_FIELDS.has(field) || /^date|time|day|month|year|weekday|datetime|timezone$/.test(field)) return false;
+    if (RAW_FIELDS.has(field) || /^(date|time|day|month|year|weekday|datetime|timezone)$/.test(field)) return false;
     if (declared.has(field)) return rendered.unresolvedFields.includes(field);
     return false;
   });
@@ -313,11 +313,14 @@ export function htmlToPlainText(html: string): string {
     .replace(/<a[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, "$2 ($1)")
     .replace(/<[^>]+>/g, "")
     .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
+    // `&amp;` MUST be decoded last: decoding it first double-unescapes
+    // `&amp;lt;` into `<`, corrupting content that legitimately contains
+    // entity names.
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }

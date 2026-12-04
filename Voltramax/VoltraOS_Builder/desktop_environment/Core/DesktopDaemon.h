@@ -13,6 +13,17 @@
 #include "WeatherService.h"
 #include "HardwareService.h"
 #include "SoundService.h"
+#include "DisplayService.h"
+#include "VaultService.h"
+#include "PresenceService.h"
+#include "SystemMetricsService.h"
+#include "XakOpalService.h"
+#include "FileTextSearchService.h"
+#include "FileOpsAssistant.h"
+#include "FormattedDocumentService.h"
+#include "ExecutableConversionService.h"
+#include "DuplicateFinderService.h"
+#include "SystemMetricsService.h"
 
 // ----------------------------------------------------------------------------
 // VoltraOS Desktop Daemon Class
@@ -71,6 +82,22 @@ class DesktopDaemon : public QObject
     Q_PROPERTY(HardwareService* hardware READ hardware CONSTANT)
     Q_PROPERTY(SoundService* sound READ sound CONSTANT)
 
+    // Volt Shell services (13-feature milestone): display/power policy, the
+    // Secure Vault and the webcam presence backend. All CONSTANT pointers -
+    // QML reaches them as VoltraDaemon.display / .vault / .presence.
+    Q_PROPERTY(DisplayService* display READ display CONSTANT)
+    Q_PROPERTY(VaultService* vault READ vault CONSTANT)
+    Q_PROPERTY(PresenceService* presence READ presence CONSTANT)
+
+    // Live network speed + battery runtime prediction (Control Centre tiles).
+    Q_PROPERTY(SystemMetricsService* metrics READ metrics CONSTANT)
+    Q_PROPERTY(XakOpalService* xakOpal READ xakOpal CONSTANT)
+    Q_PROPERTY(FileTextSearchService* fileSearch READ fileSearch CONSTANT)
+    Q_PROPERTY(FileOpsAssistant* fileOpsAssistant READ fileOpsAssistant CONSTANT)
+    Q_PROPERTY(FormattedDocumentService* formattedDocuments READ formattedDocuments CONSTANT)
+    Q_PROPERTY(ExecutableConversionService* execConvert READ execConvert CONSTANT)
+    Q_PROPERTY(DuplicateFinderService* duplicateFinder READ duplicateFinder CONSTANT)
+
 public:
     explicit DesktopDaemon(QObject *parent = nullptr);
     ~DesktopDaemon();
@@ -108,6 +135,9 @@ public:
     Q_INVOKABLE QString readFile(const QString &path);
     Q_INVOKABLE bool writeFile(const QString &path, const QString &content);
 
+    // The real user Pictures folder (screenshots land here).
+    Q_INVOKABLE QString picturesDirectory() const;
+
     // Network Management
     Q_INVOKABLE void connectToNetwork(const QString &ssid, const QString &password);
     Q_INVOKABLE void disconnectFromNetwork();
@@ -127,6 +157,7 @@ public:
     // System Info
     Q_INVOKABLE QString getSystemInfo();
     Q_INVOKABLE QVariantMap getHardwareInfo();
+    Q_INVOKABLE QString filesServicesStatusJson() const;
     Q_INVOKABLE QVariantMap getKernelInfo();
     Q_INVOKABLE void factoryReset();
 
@@ -139,9 +170,6 @@ public:
     int uptimeSeconds() const { return m_uptimeSeconds; }
     QString cpuTemp() const { return m_cpuTemp; }
     QString gpuTemp() const { return m_gpuTemp; }
-    QString currentHardwareMode() const { return m_currentHardwareMode; }
-    int foldAngle() const { return m_foldAngle; }
-    bool isDualTabletMode() const { return m_dualTabletMode; }
     QString dualTabletLeftUser() const { return m_dualTabletLeftUser; }
     QString dualTabletRightUser() const { return m_dualTabletRightUser; }
     bool soundEnabled() const { return m_soundEnabled; }
@@ -162,6 +190,27 @@ public:
     bool kernelVisible() const { return m_kernelVisible; }
     QString ecoAIWebsite() const { return m_ecoAIWebsite; }
     int ecoAISessions() const { return m_ecoAISessions; }
+
+    // Subsystem accessors backing the CONSTANT Q_PROPERTYs above - QML reaches
+    // these as VoltraDaemon.aggregator / .coaching / .fileSystem / .xakChat /
+    // .weather / .hardware / .sound.
+    GameAggregatorService *aggregator() const { return m_aggregator; }
+    XakCoachingService *coaching() const { return m_coaching; }
+    VoltraFileSystemModel *fileSystem() const { return m_fileSystem; }
+    XakChatService *xakChat() const { return m_xakChat; }
+    WeatherService *weather() const { return m_weather; }
+    HardwareService *hardware() const { return m_hardware; }
+    SoundService *sound() const { return m_sound; }
+    DisplayService *display() const { return m_display; }
+    VaultService *vault() const { return m_vault; }
+    PresenceService *presence() const { return m_presence; }
+    SystemMetricsService *metrics() const { return m_metrics; }
+    XakOpalService *xakOpal() const { return m_xakOpal; }
+    FileTextSearchService *fileSearch() const { return m_fileSearch; }
+    FileOpsAssistant *fileOpsAssistant() const { return m_fileOpsAssistant; }
+    FormattedDocumentService *formattedDocuments() const { return m_formattedDocuments; }
+    ExecutableConversionService *execConvert() const { return m_execConvert; }
+    DuplicateFinderService *duplicateFinder() const { return m_duplicateFinder; }
 
     // Setters
     void setSoundEnabled(bool enabled) { m_soundEnabled = enabled; emit soundChanged(); }
@@ -249,6 +298,18 @@ private:
     QString m_ecoAIWebsite;
     int m_ecoAISessions;
 
+    // Input-mode and Xak AI session state (set by the mode enter/exit paths
+    // and the Xak settings invokables in DesktopDaemon.cpp)
+    bool m_stylusPressureSensitive;
+    bool m_palmRejectionEnabled;
+    bool m_touchPressureSensitive;
+    bool m_dualTabletSessionActive;
+    bool m_xakVoiceOutput;
+    QString m_xakResponseStyle;
+    int m_xakMaxResponseLength;
+    bool m_opalIndexingEnabled;
+    bool m_ecoAISharing;
+
     // Subsystems
     GameAggregatorService *m_aggregator;
     XakCoachingService *m_coaching;
@@ -257,6 +318,21 @@ private:
     WeatherService *m_weather;
     HardwareService *m_hardware;
     SoundService *m_sound;
+    // Volt Shell services (13-feature milestone)
+    DisplayService *m_display;
+    VaultService *m_vault;
+    PresenceService *m_presence;
+    SystemMetricsService *m_metrics;
+    XakOpalService *m_xakOpal;
+
+    // Volt Files feature services (real, no mocks)
+    FileTextSearchService *m_fileSearch;
+    FileOpsAssistant *m_fileOpsAssistant;
+    FormattedDocumentService *m_formattedDocuments;
+    ExecutableConversionService *m_execConvert;
+    DuplicateFinderService *m_duplicateFinder;
+
+    QJsonObject filesServicesStatus() const;
 
     // Internal Systems
     void initializeIPCServer();

@@ -493,7 +493,7 @@ export const XakCodeProvider: React.FC<{ children: React.ReactNode }> = ({ child
       // 1. Programmatically add to Vercel
       const res = await fetch('/api/domain', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await user.getIdToken()}` },
         body: JSON.stringify({ domain: formattedDomain })
       });
       const data = await res.json();
@@ -530,7 +530,8 @@ export const XakCodeProvider: React.FC<{ children: React.ReactNode }> = ({ child
     try {
       // 1. Programmatically remove from Vercel
       const res = await fetch(`/api/domain?domain=${encodeURIComponent(domain)}`, {
-        method: 'DELETE'
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${await user.getIdToken()}` }
       });
       const data = await res.json();
       
@@ -911,7 +912,7 @@ export const XakCodeProvider: React.FC<{ children: React.ReactNode }> = ({ child
         try {
           await fetch('/api/domain', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await user.getIdToken()}` },
             body: JSON.stringify({ domain: defaultDomain })
           });
         } catch (e) {

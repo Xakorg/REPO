@@ -741,12 +741,13 @@ export function foldOps(head: DocHead, ops: SyncOp[], now: number): HeadMergeRes
  * device that was offline for a week resurrect a deleted note.
  */
 export function canGcTombstone(
+  deletedAtMs: number,
   deletedAtRev: number,
   deviceRevisions: Array<{ deviceId: string; ackedRev: number }>,
   graceMs: number,
   now: number,
 ): boolean {
-  const age = now - deletedAtRev;
+  const age = now - deletedAtMs;
   if (age < graceMs) return false;
   if (deviceRevisions.length === 0) return false;
   let minAck = Number.POSITIVE_INFINITY;
@@ -768,7 +769,12 @@ export function collectGarbage(
 ): SyncId[] {
   const out: string[] = [];
   for (const entry of heads) {
-    if (entry.head.deleted && canGcTombstone(entry.tombRev, deviceRevisions, graceMs, now)) {
+    const deletedAtMs = entry.head.deletedAt ?? 0;
+    if (
+      entry.head.deleted &&
+      deletedAtMs > 0 &&
+      canGcTombstone(deletedAtMs, entry.tombRev, deviceRevisions, graceMs, now)
+    ) {
       out.push(entry.head.id);
     }
   }

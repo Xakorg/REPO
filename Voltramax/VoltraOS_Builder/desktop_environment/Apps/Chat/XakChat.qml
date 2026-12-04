@@ -109,7 +109,7 @@ Window {
                             
                             RowLayout {
                                 anchors.fill: parent; anchors.leftMargin: 10; spacing: 10
-                                Text { text: modelData.type === "voice" ? "🔊" : "#"; color: "#88FFFFFF"; font.pixelSize: 16 }
+                                Text { text: modelData.type === "voice" ? "V" : "#"; color: "#88FFFFFF"; font.pixelSize: 16 }
                                 Text { text: modelData.name ? modelData.name : ""; color: parent.ListView.view.selectedChannel === modelData.id ? "white" : "#AAAAAA"; font.family: "Inter"; font.pixelSize: 14 }
                             }
                             
@@ -145,8 +145,8 @@ Window {
                         anchors.fill: parent; anchors.margins: 20
                         Text { text: "# general"; color: "white"; font.family: "Inter"; font.bold: true; font.pixelSize: 18 }
                         Item { Layout.fillWidth: true }
-                        Text { text: "🔍 Search"; color: "#88FFFFFF"; font.family: "Inter" }
-                        Text { text: "👥 Members"; color: "white"; font.family: "Inter" }
+                        Text { text: "Search"; color: "#88FFFFFF"; font.family: "Inter" }
+                        Text { text: "Members"; color: "white"; font.family: "Inter" }
                     }
                 }
                 
@@ -182,7 +182,7 @@ Window {
                             text: "Message #general..."
                             onAccepted: {
                                 chatService.sendMessage("general", msgInput.text)
-                                messagesModel.append({sender: "Ridwan", text: msgInput.text, avatar: "😎"})
+                                messagesModel.append({sender: "Ridwan", text: msgInput.text, avatar: "R"})
                                 msgInput.text = ""
                             }
                         }
@@ -203,7 +203,7 @@ Window {
                 Text { text: "EXTENSIONS"; color: "#88FFFFFF"; font.family: "Inter"; font.bold: true; font.pixelSize: 12 }
                 
                 Repeater {
-                    model: ["⚡ Poll Tool", "🖍️ Whiteboard", "📝 Notes", "🎮 Mini Games"]
+                    model: ["Poll Tool", "Whiteboard", "Notes", "Mini Games"]
                     Rectangle {
                         Layout.fillWidth: true; Layout.preferredHeight: 40; radius: 8; color: "#11FFFFFF"
                         Text { anchors.verticalCenter: parent.verticalCenter; anchors.left: parent.left; anchors.leftMargin: 10; text: modelData; color: "white"; font.family: "Inter"; font.pixelSize: 13 }
@@ -247,18 +247,18 @@ Window {
                 Layout.fillWidth: true; spacing: 15
                 Rectangle { 
                     width: 36; height: 36; radius: 18; color: voicePip.isMuted ? "#ef4444" : "#33FFFFFF"
-                    Text { anchors.centerIn: parent; text: voicePip.isMuted ? "🔇" : "🎤"; font.pixelSize: 16 }
+                    Text { anchors.centerIn: parent; text: voicePip.isMuted ? "MUTE" : "MIC"; font.pixelSize: 11 }
                     MouseArea { anchors.fill: parent; onClicked: chatService.toggleMute() }
                 }
                 Rectangle { 
                     width: 36; height: 36; radius: 18; color: voicePip.isDeafened ? "#ef4444" : "#33FFFFFF"
-                    Text { anchors.centerIn: parent; text: voicePip.isDeafened ? "🔕" : "🎧"; font.pixelSize: 16 }
+                    Text { anchors.centerIn: parent; text: voicePip.isDeafened ? "OFF" : "SPK"; font.pixelSize: 12 }
                     MouseArea { anchors.fill: parent; onClicked: chatService.toggleDeafen() }
                 }
                 Item { Layout.fillWidth: true }
                 Rectangle {
                     width: 36; height: 36; radius: 18; color: "#ef4444"
-                    Text { anchors.centerIn: parent; text: "✖"; color: "white"; font.pixelSize: 16; font.bold: true }
+                    Text { anchors.centerIn: parent; text: "X"; color: "white"; font.pixelSize: 16; font.bold: true }
                     MouseArea { anchors.fill: parent; onClicked: chatService.leaveVoiceChannel() }
                 }
             }

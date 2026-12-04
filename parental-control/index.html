@@ -1,0 +1,991 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0a1a">
+<title>Xakteir Family Control</title>
+<!--
+  ---------------------------------------------------------------------------
+  Xakteir Family Control — the remote half of VoltraOS Parental Controls.
+
+  This is a real, dependency-light web app: open it on an iPhone, iPad, any
+  phone or any browser and it works. Two honest modes, no theatre:
+
+    1. Local mode (no sign-in, nothing leaves the device except what you
+       explicitly copy): paste the VMX1-... setup code from the laptop's
+       Finish screen and every setting is decoded right here with the same
+       base64url scheme OOBEManager.cpp writes; change anything and generate
+       a new code to type back on the laptop. Same format, both directions.
+
+    2. Family mode (sign in with the same Xakteir/Google account the laptop
+       used): the controls live in Firestore under parental/{familyId} and
+       both ends read and write that document. Approval requests the laptop
+       raises appear here for one tap. Uses the exact Firebase project the
+       main site uses (src/firebase/config.ts) — if the security rules deny
+       a read or write, this page shows the server's real error, it never
+       pretends to have saved something.
+
+  No build step, no framework: one file, Firebase compat SDK from Google's
+  CDN, everything else hand-written so what you read is what runs.
+  ---------------------------------------------------------------------------
+-->
+<style>
+  :root {
+    --bg: #0a0a1a;
+    --panel: #12122a;
+    --panel2: #171736;
+    --line: rgba(255,255,255,0.12);
+    --text: #f2f2ff;
+    --dim: #8f98c8;
+    --dim2: #626a98;
+    --green: #34C759;
+    --red: #E5484D;
+    --blue: #4da3ff;
+    --purple: #a855f7;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: linear-gradient(180deg, var(--bg) 0%, #141042 100%);
+    background-attachment: fixed;
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    font-size: 16px;
+    line-height: 1.45;
+    min-height: 100vh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+             env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  header {
+    padding: 18px 20px 10px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  header .mark {
+    width: 40px; height: 40px; border-radius: 11px;
+    background: #141428; border: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 800; font-size: 20px; color: #FF6B35;
+  }
+  header h1 { font-size: 19px; margin: 0; font-weight: 700; }
+  header .sub { font-size: 12.5px; color: var(--dim); margin: 0; }
+  main { padding: 6px 16px 40px; max-width: 640px; margin: 0 auto; }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 18px;
+    margin-bottom: 14px;
+  }
+  .card h2 { font-size: 15px; margin: 0 0 12px; font-weight: 700; letter-spacing: .3px; }
+  .card p.hint { font-size: 13px; color: var(--dim); margin: 6px 0 0; }
+  label.row { display: block; font-size: 13px; color: var(--dim); margin: 12px 0 6px; }
+  input[type=text], input[type=time], textarea {
+    width: 100%;
+    background: rgba(255,255,255,0.07);
+    border: 1px solid transparent;
+    border-radius: 10px;
+    color: var(--text);
+    font-size: 16px;              /* 16px stops iOS from zooming on focus */
+    padding: 13px;
+    font-family: inherit;
+  }
+  input:focus, textarea:focus { outline: none; border-color: var(--blue); }
+  textarea { font-family: ui-monospace, Consolas, monospace; font-size: 13px; min-height: 96px; word-break: break-all; }
+  .switch-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 13px 0; border-bottom: 1px solid rgba(255,255,255,0.06);
+    gap: 14px;
+  }
+  .switch-row:last-child { border-bottom: none; }
+  .switch-row .lbl { font-size: 15px; }
+  .switch-row .desc { font-size: 12.5px; color: var(--dim2); margin-top: 2px; }
+  .sw {
+    flex: none; width: 58px; height: 32px; border-radius: 16px;
+    background: #3a3a52; border: none; position: relative; cursor: pointer;
+    transition: background .16s;
+  }
+  .sw::after {
+    content: ""; position: absolute; top: 4px; left: 4px;
+    width: 24px; height: 24px; border-radius: 12px; background: #fff;
+    transition: transform .16s;
+  }
+  .sw.on { background: var(--green); }
+  .sw.on::after { transform: translateX(26px); }
+  .sw.blue.on { background: var(--blue); }
+  .sw.purple.on { background: var(--purple); }
+  .two { display: flex; gap: 10px; }
+  .two > div { flex: 1; }
+  input[type=range] { width: 100%; accent-color: var(--blue); height: 34px; }
+  .minutes { font-size: 22px; font-weight: 700; text-align: right; }
+  button.primary, button.ghost, button.danger {
+    width: 100%; border-radius: 12px; font-size: 16px; font-weight: 700;
+    padding: 15px; margin-top: 12px; cursor: pointer; border: 1px solid transparent;
+    font-family: inherit;
+  }
+  button.primary { background: var(--blue); color: #fff; }
+  button.primary.green { background: var(--green); color: #0a1a0a; }
+  button.primary:disabled { opacity: .45; cursor: default; }
+  button.ghost { background: transparent; color: var(--dim); border-color: var(--line); }
+  button.danger { background: transparent; color: var(--red); border-color: rgba(229,72,77,.5); }
+  .status {
+    font-size: 13.5px; margin-top: 10px; min-height: 20px;
+    white-space: pre-wrap; word-break: break-word;
+  }
+  .status.ok { color: var(--green); }
+  .status.err { color: #ff9ea1; }
+  .status.info { color: var(--dim); }
+  .badge {
+    display: inline-block; font-size: 11px; padding: 3px 9px; border-radius: 7px;
+    border: 1px solid var(--line); color: var(--dim); margin-left: 6px;
+    vertical-align: middle;
+  }
+  .badge.local { border-color: rgba(255,255,255,.25); }
+  .badge.cloud { border-color: var(--green); color: var(--green); }
+  .req {
+    border: 1px solid var(--line); border-radius: 12px; padding: 13px;
+    margin-bottom: 10px; background: var(--panel2);
+  }
+  .req .who { font-size: 15px; font-weight: 700; }
+  .req .when { font-size: 12px; color: var(--dim2); margin: 3px 0 10px; }
+  .req .acts { display: flex; gap: 10px; }
+  .req .acts button { flex: 1; padding: 11px; border-radius: 10px; font-size: 14px;
+                      font-weight: 700; cursor: pointer; border: 1px solid transparent;
+                      font-family: inherit; }
+  .req .acts .yes { background: var(--green); color: #0a1a0a; }
+  .req .acts .no { background: transparent; color: var(--red); border-color: rgba(229,72,77,.5); }
+  .empty { color: var(--dim2); font-size: 13.5px; text-align: center; padding: 14px 0 4px; }
+  .tabs { display: flex; gap: 8px; margin: 4px 0 14px; }
+  .tabs button {
+    flex: 1; padding: 11px; border-radius: 10px; font-size: 13.5px; font-weight: 700;
+    background: rgba(255,255,255,.05); color: var(--dim); border: 1px solid var(--line);
+    cursor: pointer; font-family: inherit;
+  }
+  .tabs button.active { background: var(--blue); color: #fff; border-color: transparent; }
+  .hidden { display: none !important; }
+  .seg { display: flex; gap: 8px; margin-bottom: 12px; }
+  .seg button {
+    flex: 1; padding: 10px; border-radius: 10px; font-size: 13.5px; font-weight: 700;
+    background: rgba(255,255,255,.05); color: var(--dim); border: 1px solid var(--line);
+    cursor: pointer; font-family: inherit;
+  }
+  .seg button.active { background: var(--purple); color: #fff; border-color: transparent; }
+  footer { text-align: center; color: var(--dim2); font-size: 12px; padding: 10px 20px 30px; }
+  footer a { color: var(--dim); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="mark">X</div>
+  <div>
+    <h1>Xakteir Family Control <span id="modeBadge" class="badge local">local</span></h1>
+    <p class="sub" id="modeSub">Reading a setup code — nothing leaves this device.</p>
+  </div>
+</header>
+
+<main>
+
+  <!-- Mode picker: local code bridge, or signed-in family sync -->
+  <div class="tabs">
+    <button id="tabLocal" class="active" onclick="setMode('local')">Setup code</button>
+    <button id="tabCloud" onclick="setMode('cloud')">Family sync</button>
+  </div>
+
+  <!-- ============ Controls (shared by both modes) ======================== -->
+  <div class="card">
+    <h2>Child <span id="childBadge" class="badge hidden"></span></h2>
+    <label class="row" for="childName">Who are these controls for?</label>
+    <input type="text" id="childName" placeholder="Child's name" autocomplete="off">
+    <p class="hint">The same name the laptop's parental wizard created.</p>
+  </div>
+
+  <div class="card">
+    <h2>Time limits</h2>
+    <div class="two">
+      <div>
+        <label class="row" for="bedStart">Bedtime starts</label>
+        <input type="time" id="bedStart" value="21:00">
+      </div>
+      <div>
+        <label class="row" for="bedEnd">Bedtime ends</label>
+        <input type="time" id="bedEnd" value="07:00">
+      </div>
+    </div>
+    <label class="row" for="screenTime">Daily screen time — <span id="screenTimeLabel">2h 0m</span></label>
+    <input type="range" id="screenTime" min="15" max="480" step="15" value="120">
+  </div>
+
+  <div class="card">
+    <h2>Game Hub</h2>
+    <div class="switch-row">
+      <div>
+        <div class="lbl">Show the Game Hub</div>
+        <div class="desc">VoltraPlay library, achievements and multiplayer.</div>
+      </div>
+      <button id="gameHub" class="sw on" onclick="toggle(this)" aria-label="Game Hub"></button>
+    </div>
+    <div class="switch-row">
+      <div>
+        <div class="lbl">Ask a parent first</div>
+        <div class="desc">New games and apps wait for approval before installing.</div>
+      </div>
+      <button id="approval" class="sw blue on" onclick="toggle(this)" aria-label="Approval"></button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Xak AI</h2>
+    <div class="switch-row">
+      <div>
+        <div class="lbl">Child-friendly Xak</div>
+        <div class="desc">Gentler answers, age-appropriate results, no open-web wandering.</div>
+      </div>
+      <button id="childFriendly" class="sw purple on" onclick="toggle(this)" aria-label="Child friendly"></button>
+    </div>
+    <label class="row" for="aiMinutes">Xak AI time per day — <span id="aiMinutesLabel">1h 0m</span></label>
+    <input type="range" id="aiMinutes" min="0" max="120" step="15" value="60">
+  </div>
+
+  <!-- ============ Local mode: code in, code out ========================== -->
+  <div id="localPanel">
+    <div class="card">
+      <h2>Load from the laptop</h2>
+      <label class="row" for="codeIn">Paste the VMX1-... code from the laptop's Finish screen</label>
+      <textarea id="codeIn" placeholder="VMX1-..." spellcheck="false"></textarea>
+      <button class="primary" onclick="decodeCode()">Decode and load</button>
+      <div id="decodeStatus" class="status info"></div>
+    </div>
+
+    <div class="card">
+      <h2>Send back to the laptop</h2>
+      <p class="hint">Generates a code carrying every setting above. Type or scan it on the
+        laptop's "Have a setup code?" panel — the same format its own Finish screen produces.</p>
+      <button class="primary green" onclick="encodeCode()">Generate setup code</button>
+      <textarea id="codeOut" readonly class="hidden" onclick="this.select()"></textarea>
+      <div id="encodeStatus" class="status info"></div>
+      <!-- QR of the generated code, drawn client-side (no third-party image
+           service, works offline once this page is cached). -->
+      <canvas id="qrCanvas" width="0" height="0" class="hidden"
+              style="margin:14px auto 0;display:block;background:#fff;border-radius:12px;padding:10px"></canvas>
+    </div>
+  </div>
+
+  <!-- ============ Cloud mode: real Firebase auth + Firestore ============== -->
+  <div id="cloudPanel" class="hidden">
+    <div class="card">
+      <h2>Family sync</h2>
+      <div id="signedOut">
+        <p class="hint" style="margin-top:0">Sign in with the same account the laptop used.
+          The controls then live in the cloud: change them here, the laptop picks them up;
+          the laptop raises approval requests, they appear below.</p>
+        <button class="primary" onclick="signInGoogle()">Continue with Google</button>
+        <div id="authStatus" class="status info"></div>
+      </div>
+      <div id="signedIn" class="hidden">
+        <p class="hint" style="margin-top:0">Signed in as <b id="whoEmail"></b></p>
+        <button class="primary" onclick="pullFromCloud()">Pull latest from the family</button>
+        <button class="primary green" onclick="pushToCloud()">Save everything to the family</button>
+        <button class="ghost" onclick="signOut()">Sign out</button>
+        <div id="cloudStatus" class="status info"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Waiting for approval</h2>
+      <div id="requests"><div class="empty">Sign in to see requests from the laptops.</div></div>
+    </div>
+  </div>
+
+</main>
+
+<footer>
+  Xakteir Family Control · part of the VoltraOS repository ·
+  controls are enforced by VoltraOS on the laptop itself
+</footer>
+
+<script>
+/* ===========================================================================
+ * State. Everything on this page is derived from one object, and both
+ * directions of the code bridge are the exact inverse of each other (and of
+ * OOBEManager.cpp: compact JSON -> base64url, "VMX1-" prefix).
+ * ======================================================================== */
+var state = {
+  child: "",
+  bedStart: "21:00",
+  bedEnd: "07:00",
+  screenTime: 120,
+  gameHub: true,
+  approval: true,
+  childFriendly: true,
+  aiMinutes: 60
+};
+
+var $ = function (id) { return document.getElementById(id); };
+
+/* ---- switches, sliders -------------------------------------------------- */
+function toggle(btn) { btn.classList.toggle("on"); readForm(); }
+function fmtMinutes(m) { return Math.floor(m / 60) + "h " + (m % 60) + "m"; }
+
+function readForm() {
+  state.child = $("childName").value.trim();
+  state.bedStart = $("bedStart").value || "21:00";
+  state.bedEnd = $("bedEnd").value || "07:00";
+  state.screenTime = parseInt($("screenTime").value, 10);
+  state.gameHub = $("gameHub").classList.contains("on");
+  state.approval = $("approval").classList.contains("on");
+  state.childFriendly = $("childFriendly").classList.contains("on");
+  state.aiMinutes = parseInt($("aiMinutes").value, 10);
+  $("screenTimeLabel").textContent = fmtMinutes(state.screenTime);
+  $("aiMinutesLabel").textContent = state.aiMinutes === 0 ? "Off" : fmtMinutes(state.aiMinutes);
+  if (mode === "local") saveLocal();
+}
+
+function writeForm() {
+  $("childName").value = state.child;
+  $("bedStart").value = state.bedStart;
+  $("bedEnd").value = state.bedEnd;
+  $("screenTime").value = state.screenTime;
+  $("gameHub").classList.toggle("on", !!state.gameHub);
+  $("approval").classList.toggle("on", !!state.approval);
+  $("childFriendly").classList.toggle("on", !!state.childFriendly);
+  $("aiMinutes").value = state.aiMinutes;
+  readForm();
+}
+
+/* The same payload shape the laptop's setup code carries (VMX1- v1). */
+function payload() {
+  return {
+    v: 1,
+    t: "school",
+    r: "student",
+    c: state.child,
+    bs: state.bedStart,
+    be: state.bedEnd,
+    st: state.screenTime,
+    gh: state.gameHub,
+    ap: state.approval,
+    cf: state.childFriendly,
+    am: state.aiMinutes
+  };
+}
+
+function applyPayload(p) {
+  if (!p || typeof p !== "object") throw new Error("empty payload");
+  if (p.v !== 1) throw new Error("unsupported code version " + p.v);
+  if (typeof p.bs === "string" && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(p.bs)) state.bedStart = p.bs;
+  if (typeof p.be === "string" && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(p.be)) state.bedEnd = p.be;
+  if (typeof p.st === "number") state.screenTime = Math.min(480, Math.max(15, p.st));
+  if (typeof p.gh === "boolean") state.gameHub = p.gh;
+  if (typeof p.ap === "boolean") state.approval = p.ap;
+  if (typeof p.cf === "boolean") state.childFriendly = p.cf;
+  if (typeof p.am === "number") state.aiMinutes = Math.min(120, Math.max(0, p.am));
+  if (typeof p.c === "string") state.child = p.c;
+}
+
+/* ---- setup-code bridge (identical scheme to OOBEManager.cpp) ------------ */
+function b64urlEncode(str) {
+  var bytes = new TextEncoder().encode(str);
+  var bin = "";
+  for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function b64urlDecode(s) {
+  s = s.replace(/-/g, "+").replace(/_/g, "/");
+  while (s.length % 4 !== 0) s += "=";
+  var bin = atob(s);
+  var bytes = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
+function decodeCode() {
+  var box = $("decodeStatus");
+  var code = $("codeIn").value.trim().replace(/\s+/g, "");
+  if (code.indexOf("VMX1-") !== 0) {
+    box.className = "status err";
+    box.textContent = "That is not a VoltraMax setup code (codes start with VMX1-).";
+    return;
+  }
+  try {
+    var json = b64urlDecode(code.substring(5));
+    var p = JSON.parse(json);
+    applyPayload(p);
+    writeForm();
+    box.className = "status ok";
+    box.textContent = "Loaded" + (state.child ? " — settings for " + state.child : "") + ".";
+  } catch (e) {
+    box.className = "status err";
+    box.textContent = "The code is damaged or was made by another device: " + e.message;
+  }
+}
+
+function encodeCode() {
+  readForm();
+  var json = JSON.stringify(payload());
+  var code = "VMX1-" + b64urlEncode(json);
+  var out = $("codeOut");
+  out.value = code;
+  out.classList.remove("hidden");
+  drawQr(code);
+  $("encodeStatus").className = "status ok";
+  $("encodeStatus").textContent =
+    "Code ready — type it on the laptop, or show the QR to its camera.";
+  copyText(code);
+}
+
+function copyText(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(function () {
+      $("encodeStatus").textContent += " (copied to clipboard)";
+    }, function () { /* clipboard denied — the code is still on screen */ });
+  }
+}
+
+/* ---- local persistence so a phone keeps its edits ---------------------- */
+function saveLocal() {
+  try { localStorage.setItem("xakteir-family-controls", JSON.stringify(state)); } catch (e) {}
+}
+function loadLocal() {
+  try {
+    var raw = localStorage.getItem("xakteir-family-controls");
+    if (raw) { applyPayload(JSON.parse(raw)); }
+  } catch (e) {}
+}
+
+/* ===========================================================================
+ * A real QR encoder (byte mode, versions 1-10, EC level M), written out
+ * rather than pulled from a CDN image service — the QR must render with the
+ * network off, and "generate a QR" should mean we generated it.
+ * ======================================================================== */
+var QR = (function () {
+  /* GF(256) tables for Reed-Solomon over QR's primitive polynomial. */
+  var EXP = new Array(512), LOG = new Array(256);
+  (function () {
+    var x = 1;
+    for (var i = 0; i < 255; i++) {
+      EXP[i] = x; LOG[x] = i;
+      x <<= 1;
+      if (x & 0x100) x ^= 0x11d;
+    }
+    for (var j = 255; j < 512; j++) EXP[j] = EXP[j - 255];
+  })();
+  function mul(a, b) { return (a === 0 || b === 0) ? 0 : EXP[LOG[a] + LOG[b]]; }
+
+  function rsGenerator(n) {
+    var g = [1];
+    for (var i = 0; i < n; i++) {
+      var next = new Array(g.length + 1).fill(0);
+      for (var j = 0; j < g.length; j++) {
+        next[j] ^= g[j];
+        next[j + 1] ^= mul(g[j], EXP[i]);
+      }
+      g = next;
+    }
+    return g;
+  }
+
+  function rsEncode(data, ecLen) {
+    var gen = rsGenerator(ecLen);
+    var res = new Array(ecLen).fill(0);
+    for (var i = 0; i < data.length; i++) {
+      var factor = data[i] ^ res[0];
+      res.shift(); res.push(0);
+      for (var j = 0; j < ecLen; j++) res[j] ^= mul(gen[j + 1], factor);
+    }
+    return res;
+  }
+
+  /* [ecPerBlock, blocksGroup1, dataPerBlockG1, blocksGroup2, dataPerBlockG2]
+     for EC level M, versions 1..10 — enough for a VMX1 payload. */
+  var CAP = {
+    1:[10,1,16,0,0], 2:[16,1,28,0,0], 3:[26,1,44,0,0], 4:[18,2,32,0,0],
+    5:[24,2,43,0,0], 6:[16,4,27,0,0], 7:[18,4,31,0,0], 8:[22,2,38,2,39],
+    9:[22,3,36,2,37], 10:[26,4,43,1,44]
+  };
+  var ALIGN = {
+    1:[], 2:[6,18], 3:[6,22], 4:[6,26], 5:[6,30],
+    6:[6,34], 7:[6,22,38], 8:[6,24,42], 9:[6,26,46], 10:[6,28,50]
+  };
+
+  function dataCodewords(ver) {
+    var c = CAP[ver];
+    return c[1] * c[2] + c[3] * c[4];
+  }
+
+  function pickVersion(byteLen) {
+    for (var v = 1; v <= 10; v++) {
+      var header = 4 + (v < 10 ? 8 : 16);   // byte mode: 4 bits mode + 8/16 bit count
+      if (dataCodewords(v) * 8 >= header + byteLen * 8) return v;
+    }
+    return 0;
+  }
+
+  function buildCodewords(bytes, ver) {
+    var c = CAP[ver];
+    var totalData = dataCodewords(ver);
+    var bits = [];
+    function push(val, len) { for (var i = len - 1; i >= 0; i--) bits.push((val >> i) & 1); }
+    push(0x4, 4);                              // byte mode
+    push(bytes.length, ver < 10 ? 8 : 16);
+    for (var i = 0; i < bytes.length; i++) push(bytes[i], 8);
+    var capacity = totalData * 8;
+    for (var t = 0; t < 4 && bits.length < capacity; t++) bits.push(0);   // terminator
+    while (bits.length % 8 !== 0) bits.push(0);                           // byte align
+    var data = [];
+    for (var b = 0; b < bits.length; b += 8) {
+      var v = 0;
+      for (var k = 0; k < 8; k++) v = (v << 1) | bits[b + k];
+      data.push(v);
+    }
+    var pad = [0xec, 0x11], pi = 0;
+    while (data.length < totalData) data.push(pad[pi++ % 2]);
+
+    // Split into blocks, compute EC, interleave.
+    var blocks = [], ecBlocks = [], pos = 0;
+    var groups = [[c[1], c[2]], [c[3], c[4]]];
+    for (var gi = 0; gi < 2; gi++) {
+      for (var bi = 0; bi < groups[gi][0]; bi++) {
+        var len = groups[gi][1];
+        var blk = data.slice(pos, pos + len);
+        pos += len;
+        blocks.push(blk);
+        ecBlocks.push(rsEncode(blk, c[0]));
+      }
+    }
+    var out = [], maxData = Math.max(c[2], c[4]);
+    for (var d = 0; d < maxData; d++)
+      for (var bj = 0; bj < blocks.length; bj++)
+        if (d < blocks[bj].length) out.push(blocks[bj][d]);
+    for (var e = 0; e < c[0]; e++)
+      for (var bk = 0; bk < ecBlocks.length; bk++) out.push(ecBlocks[bk][e]);
+    return out;
+  }
+
+  function makeMatrix(ver, codewords) {
+    var size = 17 + ver * 4;
+    var m = [], reserved = [];
+    for (var r = 0; r < size; r++) {
+      m.push(new Array(size).fill(0));
+      reserved.push(new Array(size).fill(false));
+    }
+    function setF(x, y, v) { if (x >= 0 && y >= 0 && x < size && y < size) { m[y][x] = v; reserved[y][x] = true; } }
+
+    // Finder patterns + separators
+    function finder(cx, cy) {
+      for (var dy = -4; dy <= 4; dy++) for (var dx = -4; dx <= 4; dx++) {
+        var d = Math.max(Math.abs(dx), Math.abs(dy));
+        setF(cx + dx, cy + dy, (d !== 2 && d <= 3) ? 1 : 0);
+      }
+    }
+    finder(3, 3); finder(size - 4, 3); finder(3, size - 4);
+
+    // Timing
+    for (var i2 = 0; i2 < size; i2++) {
+      if (!reserved[6][i2]) { m[6][i2] = i2 % 2 === 0 ? 1 : 0; reserved[6][i2] = true; }
+      if (!reserved[i2][6]) { m[i2][6] = i2 % 2 === 0 ? 1 : 0; reserved[i2][6] = true; }
+    }
+
+    // Alignment patterns
+    var centers = ALIGN[ver];
+    for (var a = 0; a < centers.length; a++) for (var b2 = 0; b2 < centers.length; b2++) {
+      var ax = centers[b2], ay = centers[a];
+      if (reserved[ay][ax]) continue;   // overlap with finders
+      for (var dy2 = -2; dy2 <= 2; dy2++) for (var dx2 = -2; dx2 <= 2; dx2++) {
+        var dd = Math.max(Math.abs(dx2), Math.abs(dy2));
+        setF(ax + dx2, ay + dy2, dd !== 1 ? 1 : 0);
+      }
+    }
+
+    // Format info areas (filled after choosing the mask)
+    for (var f = 0; f < 9; f++) { if (!reserved[8][f]) reserved[8][f] = true; if (!reserved[f][8]) reserved[f][8] = true; }
+    for (var g = 0; g < 8; g++) { reserved[8][size - 1 - g] = true; reserved[size - 1 - g][8] = true; }
+    reserved[size - 8][8] = true;   // dark module
+
+    // Version info (ver >= 7)
+    if (ver >= 7) {
+      for (var vx = 0; vx < 6; vx++) for (var vy = 0; vy < 3; vy++) {
+        reserved[vy][size - 11 + vx] = true;
+        reserved[size - 11 + vx][vy] = true;
+      }
+    }
+
+    // Data placement, zigzag from bottom-right
+    var bitIdx = 0, totalBits = codewords.length * 8;
+    function nextBit() {
+      if (bitIdx >= totalBits) return 0;
+      var byte = codewords[bitIdx >> 3];
+      var bit = (byte >> (7 - (bitIdx & 7))) & 1;
+      bitIdx++;
+      return bit;
+    }
+    var up = true;
+    for (var col = size - 1; col > 0; col -= 2) {
+      if (col === 6) col--;                       // skip vertical timing
+      for (var n = 0; n < size; n++) {
+        var row = up ? size - 1 - n : n;
+        for (var s = 0; s < 2; s++) {
+          var x2 = col - s;
+          if (reserved[row][x2]) continue;
+          m[row][x2] = nextBit();
+        }
+      }
+      up = !up;
+    }
+
+    // Pick the mask with the best (lowest) penalty.
+    var masks = [
+      function (x, y) { return (x + y) % 2 === 0; },
+      function (x, y) { return y % 2 === 0; },
+      function (x, y) { return x % 3 === 0; },
+      function (x, y) { return (x + y) % 3 === 0; },
+      function (x, y) { return (Math.floor(y / 2) + Math.floor(x / 3)) % 2 === 0; },
+      function (x, y) { return (x * y) % 2 + (x * y) % 3 === 0; },
+      function (x, y) { return ((x * y) % 2 + (x * y) % 3) % 2 === 0; },
+      function (x, y) { return ((x + y) % 2 + (x * y) % 3) % 2 === 0; }
+    ];
+
+    function applyMask(base, maskFn) {
+      var out = base.map(function (rowArr) { return rowArr.slice(); });
+      for (var y2 = 0; y2 < size; y2++) for (var x3 = 0; x3 < size; x3++)
+        if (!reserved[y2][x3] && maskFn(x3, y2)) out[y2][x3] ^= 1;
+      return out;
+    }
+
+    function penalty(grid) {
+      var p = 0, i3, j3, run, dark = 0;
+      // Rule 1: runs of 5+
+      for (i3 = 0; i3 < size; i3++) {
+        run = 1;
+        for (j3 = 1; j3 < size; j3++) {
+          if (grid[i3][j3] === grid[i3][j3 - 1]) { run++; if (run === 5) p += 3; else if (run > 5) p++; }
+          else run = 1;
+        }
+        run = 1;
+        for (j3 = 1; j3 < size; j3++) {
+          if (grid[j3][i3] === grid[j3 - 1][i3]) { run++; if (run === 5) p += 3; else if (run > 5) p++; }
+          else run = 1;
+        }
+      }
+      // Rule 2: 2x2 blocks
+      for (i3 = 0; i3 < size - 1; i3++) for (j3 = 0; j3 < size - 1; j3++) {
+        var v2 = grid[i3][j3];
+        if (v2 === grid[i3][j3 + 1] && v2 === grid[i3 + 1][j3] && v2 === grid[i3 + 1][j3 + 1]) p += 3;
+      }
+      // Rule 3: finder-like patterns
+      var pat1 = [1,0,1,1,1,0,1,0,0,0,0], pat2 = [0,0,0,0,1,0,1,1,1,0,1];
+      function matches(get, start, pat) {
+        for (var q = 0; q < 11; q++) if (get(start + q) !== pat[q]) return false;
+        return true;
+      }
+      for (i3 = 0; i3 < size; i3++) for (j3 = 0; j3 + 11 <= size; j3++) {
+        var rowGet = (function (rr) { return function (k) { return grid[rr][k]; }; })(i3);
+        var colGet = (function (cc) { return function (k) { return grid[k][cc]; }; })(i3);
+        if (matches(rowGet, j3, pat1) || matches(rowGet, j3, pat2)) p += 40;
+        if (matches(colGet, j3, pat1) || matches(colGet, j3, pat2)) p += 40;
+      }
+      // Rule 4: dark/light balance
+      for (i3 = 0; i3 < size; i3++) for (j3 = 0; j3 < size; j3++) dark += grid[i3][j3];
+      var ratio = dark * 100 / (size * size);
+      p += Math.floor(Math.abs(ratio - 50) / 5) * 10;
+      return p;
+    }
+
+    function formatBits(maskIdx) {
+      var fmt = (0 << 3) | maskIdx;              // EC level M = 0b00
+      var rem = fmt << 10;
+      for (var d2 = 14; d2 >= 10; d2--) if ((rem >> d2) & 1) rem ^= 0x537 << (d2 - 10);
+      return ((fmt << 10) | rem) ^ 0x5412;
+    }
+
+    function withFormat(grid, maskIdx) {
+      var out2 = grid.map(function (r2) { return r2.slice(); });
+      var bits2 = formatBits(maskIdx);
+      function bit(k) { return (bits2 >> k) & 1; }
+      for (var k2 = 0; k2 < 6; k2++) out2[8][k2] = bit(k2);
+      out2[8][7] = bit(6); out2[8][8] = bit(7); out2[7][8] = bit(8);
+      for (var k3 = 9; k3 < 15; k3++) out2[14 - k3][8] = bit(k3);
+      for (var k4 = 0; k4 < 8; k4++) out2[size - 1 - k4][8] = bit(k4);
+      for (var k5 = 8; k5 < 15; k5++) out2[8][size - 15 + k5] = bit(k5);
+      out2[size - 8][8] = 1;   // dark module
+      if (ver >= 7) {
+        var rem2 = ver << 12;
+        for (var d3 = 17; d3 >= 12; d3--) if ((rem2 >> d3) & 1) rem2 ^= 0x1f25 << (d3 - 12);
+        var vbits = (ver << 12) | rem2;
+        for (var i4 = 0; i4 < 18; i4++) {
+          var bb = (vbits >> i4) & 1;
+          var rr2 = Math.floor(i4 / 3), cc2 = i4 % 3;
+          out2[rr2][size - 11 + cc2] = bb;
+          out2[size - 11 + cc2][rr2] = bb;
+        }
+      }
+      return out2;
+    }
+
+    var best = null, bestPenalty = Infinity;
+    for (var mi = 0; mi < 8; mi++) {
+      var candidate = withFormat(applyMask(m, masks[mi]), mi);
+      var pen = penalty(candidate);
+      if (pen < bestPenalty) { bestPenalty = pen; best = candidate; }
+    }
+    return best;
+  }
+
+  return {
+    /* Returns a 2D array of 0/1 modules, or null when the text is too long
+       for versions we ship (about 200 bytes at level M — a VMX1 code fits). */
+    encode: function (text) {
+      var bytes = new TextEncoder().encode(text);
+      var ver = pickVersion(bytes.length);
+      if (ver === 0) return null;
+      return makeMatrix(ver, buildCodewords(bytes, ver));
+    }
+  };
+})();
+
+function drawQr(text) {
+  var canvas = $("qrCanvas");
+  var matrix = QR.encode(text);
+  if (!matrix) {
+    canvas.classList.add("hidden");
+    $("encodeStatus").className = "status err";
+    $("encodeStatus").textContent = "This code is too long to encode as a QR — copy the text instead.";
+    return;
+  }
+  var n = matrix.length, quiet = 4, scale = 6;
+  canvas.width = canvas.height = (n + quiet * 2) * scale;
+  var ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#000000";
+  for (var y = 0; y < n; y++) for (var x = 0; x < n; x++)
+    if (matrix[y][x])
+      ctx.fillRect((x + quiet) * scale, (y + quiet) * scale, scale, scale);
+  canvas.classList.remove("hidden");
+}
+
+/* ===========================================================================
+ * Cloud mode — the same Firebase project the main site uses.
+ * ======================================================================== */
+var MODE = "local";
+var fbAuth = null, fbDb = null;
+var unsubRequests = null;
+
+function setMode(m) {
+  MODE = m;
+  $("tabLocal").classList.toggle("active", m === "local");
+  $("tabCloud").classList.toggle("active", m === "cloud");
+  $("localPanel").classList.toggle("hidden", m !== "local");
+  $("cloudPanel").classList.toggle("hidden", m !== "cloud");
+  var badge = $("modeBadge");
+  if (m === "local") {
+    badge.textContent = "local";
+    badge.className = "badge local";
+    $("modeSub").textContent = "Reading a setup code — nothing leaves this device.";
+  } else {
+    badge.textContent = "family sync";
+    badge.className = "badge cloud";
+    $("modeSub").textContent = "Signed-in controls shared with the laptop.";
+  }
+}
+
+function setAuthStatus(msg, cls) {
+  var box = $("authStatus");
+  box.textContent = msg || "";
+  box.className = "status " + (cls || "info");
+}
+function setCloudStatus(msg, cls) {
+  var box = $("cloudStatus");
+  box.textContent = msg || "";
+  box.className = "status " + (cls || "info");
+}
+
+function loadFirebase() {
+  if (fbAuth) return Promise.resolve();
+  return new Promise(function (resolve, reject) {
+    var s = document.createElement("script");
+    s.src = "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js";
+    s.onload = function () {
+      var a = document.createElement("script");
+      a.src = "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js";
+      a.onload = function () {
+        var f = document.createElement("script");
+        f.src = "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js";
+        f.onload = resolve;
+        f.onerror = function () { reject(new Error("could not load the Firestore library")); };
+        document.head.appendChild(f);
+      };
+      a.onerror = function () { reject(new Error("could not load the Auth library")); };
+      document.head.appendChild(a);
+    };
+    s.onerror = function () { reject(new Error("could not reach Firebase's CDN")); };
+    document.head.appendChild(s);
+  });
+}
+
+/* Config mirrored from src/firebase/config.ts — one project across web,
+   phone and laptop. */
+var firebaseConfig = {
+  projectId: "studio-8200495018-c2379",
+  appId: "1:136009588949:web:6f4cf53601d8a7554a425c",
+  apiKey: "AIzaSyCcw5so1lwA8fn-UnWTo1TreCsAN8XumhY",
+  authDomain: "studio-8200495018-c2379.firebaseapp.com",
+  storageBucket: "studio-8200495018-c2379.firebasestorage.app",
+  messagingSenderId: "136009588949"
+};
+
+function signInGoogle() {
+  setAuthStatus("Opening Google...", "info");
+  loadFirebase().then(function () {
+    if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+    fbAuth = firebase.auth();
+    fbDb = firebase.firestore();
+    var provider = new firebase.auth.GoogleAuthProvider();
+    return fbAuth.signInWithPopup(provider);
+  }).then(function () {
+    onSignedIn();
+  }).catch(function (e) {
+    // Real refusal, shown verbatim — popup blocked, rule denied, offline...
+    setAuthStatus("Sign-in failed: " + (e.message || e.code || "unknown error"), "err");
+  });
+}
+
+function signOut() {
+  if (fbAuth) fbAuth.signOut();
+  $("signedIn").classList.add("hidden");
+  $("signedOut").classList.remove("hidden");
+  $("requests").innerHTML = '<div class="empty">Sign in to see requests from the laptops.</div>';
+  if (unsubRequests) { unsubRequests(); unsubRequests = null; }
+}
+
+function onSignedIn() {
+  var u = fbAuth.currentUser;
+  $("whoEmail").textContent = u.email || u.uid;
+  $("signedOut").classList.add("hidden");
+  $("signedIn").classList.remove("hidden");
+  $("childBadge").textContent = "synced";
+  $("childBadge").className = "badge cloud";
+  pullFromCloud(true);
+  listenRequests();
+}
+
+function familyDoc() { return fbDb.collection("parental").doc(fbAuth.currentUser.uid); }
+
+function pullFromCloud(silent) {
+  setCloudStatus("Reading...", "info");
+  familyDoc().get().then(function (doc) {
+    if (doc.exists) {
+      var d = doc.data();
+      applyPayload({
+        v: 1, c: d.child || "", bs: d.bedtimeStart || "21:00",
+        be: d.bedtimeEnd || "07:00", st: d.screenTimeMinutes || 120,
+        gh: d.gameHubEnabled !== false, ap: d.appApprovalRequired !== false,
+        cf: d.xakChildFriendly !== false, am: d.xakAiMinutes == null ? 60 : d.xakAiMinutes
+      });
+      writeForm();
+      setCloudStatus("Pulled the family's current settings.", "ok");
+    } else {
+      setCloudStatus("Nothing saved for this family yet — set everything here, then save.",
+                     silent ? "info" : "info");
+    }
+  }).catch(function (e) {
+    setCloudStatus("Could not read: " + (e.message || e.code), "err");
+  });
+}
+
+function pushToCloud() {
+  readForm();
+  setCloudStatus("Saving...", "info");
+  familyDoc().set({
+    child: state.child,
+    bedtimeStart: state.bedStart,
+    bedtimeEnd: state.bedEnd,
+    screenTimeMinutes: state.screenTime,
+    gameHubEnabled: state.gameHub,
+    appApprovalRequired: state.approval,
+    xakChildFriendly: state.childFriendly,
+    xakAiMinutes: state.aiMinutes,
+    updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+  }, { merge: true }).then(function () {
+    setCloudStatus("Saved — the laptop picks this up on its next check.", "ok");
+  }).catch(function (e) {
+    setCloudStatus("Could not save: " + (e.message || e.code), "err");
+  });
+}
+
+function listenRequests() {
+  var box = $("requests");
+  if (unsubRequests) unsubRequests();
+  unsubRequests = familyDoc().collection("requests")
+    .where("status", "==", "pending")
+    .orderBy("requestedAt", "desc")
+    .limit(20)
+    .onSnapshot(function (snap) {
+      if (snap.empty) {
+        box.innerHTML = '<div class="empty">Nothing waiting — all calm.</div>';
+        return;
+      }
+      box.innerHTML = "";
+      snap.forEach(function (docR) {
+        var r = docR.data();
+        var el = document.createElement("div");
+        el.className = "req";
+        var when = r.requestedAt && r.requestedAt.toDate ? r.requestedAt.toDate().toLocaleString() : "";
+        el.innerHTML =
+          '<div class="who"></div><div class="when"></div>' +
+          '<div class="acts"><button class="yes">Approve</button><button class="no">Deny</button></div>';
+        el.querySelector(".who").textContent =
+          (r.child || "A child") + " asked for " + (r.item || "an app");
+        el.querySelector(".when").textContent = when;
+        el.querySelector(".yes").onclick = function () { resolveRequest(docR.ref, "approved"); };
+        el.querySelector(".no").onclick = function () { resolveRequest(docR.ref, "denied"); };
+        box.appendChild(el);
+      });
+    }, function (e) {
+      box.innerHTML = '<div class="empty">Could not listen for requests: ' +
+                      (e.message || e.code) + "</div>";
+    });
+}
+
+function resolveRequest(ref, verdict) {
+  ref.update({
+    status: verdict,
+    resolvedAt: firebase.firestore.FieldValue.serverTimestamp()
+  }).catch(function (e) {
+    setCloudStatus("Could not answer: " + (e.message || e.code), "err");
+  });
+}
+
+/* ---- boot --------------------------------------------------------------- */
+["childName", "bedStart", "bedEnd", "screenTime", "aiMinutes"].forEach(function (id) {
+  $(id).addEventListener("input", readForm);
+  $(id).addEventListener("change", readForm);
+});
+$("codeIn").addEventListener("input", function () {
+  var box = $("decodeStatus");
+  box.textContent = "";
+  box.className = "status info";
+});
+
+loadLocal();
+writeForm();
+setMode("local");
+
+/* If Firebase is already signed in on this browser (the family uses the main
+   site too), come up in family mode directly — a real persisted session. */
+loadFirebase().then(function () {
+  if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+  fbAuth = firebase.auth();
+  fbDb = firebase.firestore();
+  if (fbAuth.currentUser) { setMode("cloud"); onSignedIn(); }
+}).catch(function () {
+  /* Offline or blocked CDN: local mode still fully works, and says so. */
+  setAuthStatus("No network for family sync right now — setup codes still work.",
+                "info");
+});
+</script>
+</body>
+</html>

@@ -5,6 +5,7 @@
 #include <QTextStream>
 #include <QDir>
 #include <QRegularExpression>
+#include <QStorageInfo>
 
 #ifdef Q_OS_LINUX
 #include <sys/ioctl.h>

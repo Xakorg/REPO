@@ -1400,7 +1400,7 @@ export function encodeStroke(
   baseWidth: number,
   colour: string,
 ): string {
-  const header = `${tool}:${Math.round(baseWidth * 10)}:${colour.replace(/[^0-9a-zA-Z#]/g, '')}`;
+  const header = `${tool}:${Math.round(baseWidth * 10)}:${colour.replace(/[^0-9a-zA-Z]/g, '')}`;
   const out = new Uint8Array(points.length * 5);
   let previousX = 0;
   let previousY = 0;
@@ -1431,7 +1431,10 @@ export function decodeStroke(encoded: string): Omit<DecodedStroke, 'id'> | null 
   const parts = header.split(':');
   const tool = parts[0] || 'pen';
   const baseWidth = (parseInt(parts[1] ?? '', 10) || 30) / 10;
-  const colour = parts[2] ? `#${parts[2]}` : '#e4e4e7';
+  // Older encoders kept a literal `#` in the colour payload; newer ones strip
+  // it. Strip any leading `#` before prepending one, so both generations
+  // decode to a single-`#` CSS colour instead of an invalid `##rrggbb`.
+  const colour = parts[2] ? `#${parts[2].replace(/^#/, '')}` : '#e4e4e7';
 
   let bytes: Uint8Array;
   try {

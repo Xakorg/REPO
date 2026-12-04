@@ -6,7 +6,7 @@ import {
   Network, GitBranch, Webhook, Mail, Rocket, Users, ShieldAlert,
   Activity, BarChart3, Radio, FileCode2, PlayCircle, Smartphone, 
   Bug, Gauge, TestTube, Share2, LineChart, Sliders, SplitSquareHorizontal, 
-  MessageSquare, Bell, Link2, DollarSign
+  MessageSquare, Bell, Link2, DollarSign, Gamepad2
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -66,6 +66,7 @@ export default function DevCentreLayout({ children }: { children: React.ReactNod
         { name: "Xakteir Dev Functions", path: "/dev-centre/functions", icon: FileCode2 },
         { name: "Xakteir Dev ML", path: "/dev-centre/ml", icon: PlayCircle },
         { name: "VoltraOS App Store", path: "/dev-centre/voltra-apps", icon: Rocket },
+        { name: "Unified Game Hub", path: "/game-hub", icon: Gamepad2 },
       ]
     },
     {
@@ -106,11 +107,19 @@ export default function DevCentreLayout({ children }: { children: React.ReactNod
       ]
     },
     {
+      title: "Connectivity",
+      links: [
+        { name: "Xakteir Cloud WiFi", path: "/cloud-wifi", icon: Cloud },
+        { name: "Volt Drop", path: "/volt-drop", icon: Share2 },
+        { name: "Instant Tethering", path: "/tether", icon: Smartphone },
+      ]
+    },
+    {
       title: "Automation & Logic",
       links: [
         { name: "Xakteir Dev Automate", path: "/dev-centre/automate", icon: Network },
       ]
-    }
+    },
   ];
 
   if (!user) {

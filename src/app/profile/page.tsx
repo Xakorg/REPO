@@ -97,7 +97,19 @@ export default function ProfilePage() {
     if (!auth.currentUser) return;
     try {
       if (providerName === 'discord') {
-        window.location.href = `/api/auth/discord?state=${auth.currentUser.uid}`;
+        // `state` must be a server-minted one-time nonce, never our uid: the
+        // callback has no session of its own, so a raw uid in `state` would let
+        // anyone bind their Discord account to our account. Ask the server for
+        // a nonce bound to this signed-in session, then start the dance.
+        const idToken = await auth.currentUser.getIdToken();
+        const res = await fetch('/api/auth/discord', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken }),
+        });
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Could not start Discord linking');
+        const { state } = await res.json();
+        window.location.href = `/api/auth/discord?state=${encodeURIComponent(state)}`;
         return;
       }
 

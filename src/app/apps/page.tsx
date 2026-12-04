@@ -88,7 +88,7 @@ export default function AppsPage() {
         <div className="space-y-2 md:space-y-4">
           <h1 className="text-4xl md:text-8xl font-black tracking-tighter uppercase italic leading-none">Apps</h1>
           <p className="text-base md:text-2xl text-muted-foreground max-w-2xl mx-auto font-bold uppercase tracking-widest italic opacity-60 px-4">
-            Ecosystem for creators and builders.
+            Ecosystem for all.
           </p>
         </div>
       </header>

@@ -2,7 +2,6 @@ import QtQuick 2.15
 import QtQuick.Controls 2.15
 import QtQuick.Layouts 1.15
 import QtQuick.Window 2.15
-import QtGraphicalEffects 1.15
 
 Window {
     id: fileManagerWindow
@@ -103,8 +102,8 @@ Window {
                 RowLayout {
                     anchors.centerIn: parent
                     spacing: 5
-                    Text { text: "✨"; font.pixelSize: 14 }
-                    Text { text: "AI Organize"; color: "#FFD700"; font.family: "Inter"; font.bold: true; font.pixelSize: 12 }
+                    Text { text: "AI"; font.pixelSize: 12; color: "#FFD700"; font.bold: true }
+                    Text { text: "Organize"; color: "#FFD700"; font.family: "Inter"; font.bold: true; font.pixelSize: 12 }
                 }
                 
                 MouseArea {
@@ -121,6 +120,18 @@ Window {
                         xakOrganizeBtn.opacity = 1.0
                         console.log(summary)
                     }
+                }
+            }
+
+            // New Folder
+            Rectangle {
+                width: 110; height: 30; radius: 15
+                color: "#11FFFFFF"
+                border.color: "#55FFFFFF"
+                Text { anchors.centerIn: parent; text: "New Folder"; color: "white"; font.family: "Inter"; font.pixelSize: 12 }
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: { namePrompt.mode = "newFolder"; namePrompt.fieldText = "New Folder"; namePrompt.openPrompt() }
                 }
             }
         }
@@ -150,10 +161,10 @@ Window {
                     
                     ListModel {
                         id: sidebarModel
-                        ListElement { name: "Home"; icon: "🏠" }
-                        ListElement { name: "Documents"; icon: "📄" }
-                        ListElement { name: "Downloads"; icon: "⬇️" }
-                        ListElement { name: "Pictures"; icon: "🖼️" }
+                        ListElement { name: "Home"; icon: "H" }
+                        ListElement { name: "Documents"; icon: "D" }
+                        ListElement { name: "Downloads"; icon: "L" }
+                        ListElement { name: "Pictures"; icon: "P" }
                     }
                     
                     Repeater {
@@ -167,10 +178,20 @@ Window {
                                 anchors.fill: parent
                                 anchors.leftMargin: 10
                                 spacing: 10
-                                Text { text: model.icon; font.pixelSize: 16 }
+                                Text { text: model.icon; font.pixelSize: 14; color: "#CCFFFFFF" }
                                 Text { text: model.name; color: "white"; font.family: "Inter"; font.pixelSize: 14 }
                             }
-                            MouseArea { id: sbMouse; anchors.fill: parent; hoverEnabled: true }
+                            MouseArea {
+                                id: sbMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: {
+                                    if (model.name === "Home") VoltraDaemon.fileSystem.currentPath = VoltraDaemon.fileSystem.homePath()
+                                    else if (model.name === "Documents") VoltraDaemon.fileSystem.currentPath = VoltraDaemon.fileSystem.documentsPath()
+                                    else if (model.name === "Downloads") VoltraDaemon.fileSystem.currentPath = VoltraDaemon.fileSystem.downloadsPath()
+                                    else if (model.name === "Pictures") VoltraDaemon.fileSystem.currentPath = VoltraDaemon.fileSystem.picturesPath()
+                                }
+                            }
                         }
                     }
                     
@@ -187,13 +208,13 @@ Window {
                             anchors.fill: parent
                             anchors.margins: 15
                             spacing: 5
-                            Text { text: "NVMe 2TB Drive"; color: "white"; font.family: "Inter"; font.bold: true; font.pixelSize: 13 }
+                            Text { text: "Storage"; color: "white"; font.family: "Inter"; font.bold: true; font.pixelSize: 13 }
                             Rectangle {
                                 Layout.fillWidth: true
                                 height: 6; radius: 3; color: "#33FFFFFF"
-                                Rectangle { width: parent.width * 0.45; height: parent.height; radius: 3; color: "#a855f7" }
+                                Rectangle { width: parent.width * (VoltraDaemon !== null && VoltraDaemon.metrics !== null && VoltraDaemon.metrics.storageTotal > 0 ? VoltraDaemon.metrics.storageUsed / VoltraDaemon.metrics.storageTotal : 0); height: parent.height; radius: 3; color: "#a855f7" }
                             }
-                            Text { text: "1.1 TB free"; color: "#99FFFFFF"; font.family: "Inter"; font.pixelSize: 11 }
+                            Text { text: VoltraDaemon !== null && VoltraDaemon.metrics !== null ? (Math.round(VoltraDaemon.metrics.storageUsed * 10) / 10 + " / " + Math.round(VoltraDaemon.metrics.storageTotal * 10) / 10 + " GB used") : "storage readout unavailable"; color: "#99FFFFFF"; font.family: "Inter"; font.pixelSize: 11 }
                         }
                     }
                 }
@@ -292,8 +313,9 @@ Window {
                         color: "#11FFFFFF"
                         Text {
                             anchors.centerIn: parent
-                            text: fileGrid.selectedIndex !== -1 ? VoltraDaemon.fileSystem.data(VoltraDaemon.fileSystem.index(fileGrid.selectedIndex, 0), 260) : "" // IconRole
-                            font.pixelSize: 96
+                            text: fileGrid.selectedIndex !== -1 ? VoltraDaemon.fileSystem.data(VoltraDaemon.fileSystem.index(fileGrid.selectedIndex, 0), 261) : "" // IconRole
+                            font.pixelSize: 48
+                            color: "white"
                         }
                     }
                     
@@ -336,8 +358,319 @@ Window {
                                 if (fileGrid.selectedIndex !== -1) {
                                     var type = VoltraDaemon.fileSystem.data(VoltraDaemon.fileSystem.index(fileGrid.selectedIndex, 0), 258)
                                     if (type === "directory") VoltraDaemon.fileSystem.openFolder(fileGrid.selectedIndex)
-                                    else if (type === "executable") VoltraDaemon.fileSystem.executeFile(fileGrid.selectedIndex)
+                                    else VoltraDaemon.fileSystem.executeFile(fileGrid.selectedIndex)
                                 }
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Rectangle {
+                            Layout.fillWidth: true; height: 34; radius: 8; color: "#22FFFFFF"
+                            Text { anchors.centerIn: parent; text: "Rename"; color: "white"; font.family: "Inter"; font.pixelSize: 12 }
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: {
+                                    if (fileGrid.selectedIndex !== -1) {
+                                        namePrompt.mode = "rename"
+                                        namePrompt.fieldText = VoltraDaemon.fileSystem.data(VoltraDaemon.fileSystem.index(fileGrid.selectedIndex, 0), 257)
+                                        namePrompt.openPrompt()
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            Layout.fillWidth: true; height: 34; radius: 8; color: "#33FF5F56"
+                            Text { anchors.centerIn: parent; text: "Delete"; color: "#FFB4AF"; font.family: "Inter"; font.pixelSize: 12 }
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: {
+                                    if (fileGrid.selectedIndex !== -1) {
+                                        VoltraDaemon.fileSystem.deleteAt(fileGrid.selectedIndex)
+                                        fileGrid.selectedIndex = -1
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Simple name prompt for New Folder / Rename (real FS operations via VoltraDaemon.fileSystem)
+    Popup {
+        id: namePrompt
+        property string mode: "newFolder"
+        property alias fieldText: nameField.text
+        modal: true
+        focus: true
+        width: 360
+        height: 170
+        anchors.centerIn: parent
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle { color: Qt.rgba(20/255,20/255,28/255,0.96); radius: 12; border.color: "#44FFFFFF" }
+
+        function openPrompt() { open(); nameField.forceActiveFocus(); nameField.selectAll() }
+        function commit() {
+            if (mode === "newFolder") VoltraDaemon.fileSystem.newFolder(nameField.text)
+            else if (mode === "rename" && fileGrid.selectedIndex !== -1) VoltraDaemon.fileSystem.renameAt(fileGrid.selectedIndex, nameField.text)
+            close()
+        }
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 16
+            spacing: 10
+            Text { text: namePrompt.mode === "rename" ? "Rename" : "New folder name"; color: "white"; font.family: "Inter"; font.bold: true }
+            TextField {
+                id: nameField
+                Layout.fillWidth: true
+                color: "white"
+                placeholderTextColor: "#88FFFFFF"
+                background: Rectangle { color: "#11FFFFFF"; radius: 8; border.color: "#33FFFFFF" }
+                onAccepted: namePrompt.commit()
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                spacing: 8
+                Button { text: "Cancel"; onClicked: namePrompt.close() }
+                Button { text: "OK"; onClicked: namePrompt.commit() }
+            }
+        }
+    }
+
+    // --------------------------------------------------------------------
+    // REAL Tools panel: content search, Xak natural-language ops, Voltra
+    // document formats, executable conversion verdicts, duplicate finder.
+    // Every action below calls a real backend service on VoltraDaemon.
+    // --------------------------------------------------------------------
+    Rectangle {
+        id: toolsToggle
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.rightMargin: 20
+        anchors.topMargin: 15
+        width: 90; height: 30; radius: 15
+        color: "#11FFFFFF"
+        border.color: "#55FFFFFF"
+        Text { anchors.centerIn: parent; text: "Tools"; color: "white"; font.family: "Inter"; font.pixelSize: 12 }
+        MouseArea { anchors.fill: parent; onClicked: toolsPopup.open() }
+        z: 5
+    }
+
+    Popup {
+        id: toolsPopup
+        modal: true
+        focus: true
+        width: 720
+        height: 560
+        anchors.centerIn: parent
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle { color: Qt.rgba(20/255,20/255,28/255,0.97); radius: 12; border.color: "#44FFFFFF" }
+
+        property int activeTab: 0
+        property string searchQuery: ""
+        property string searchRoot: VoltraDaemon.fileSystem.currentPath
+        property string searchStatus: ""
+        property var searchResults: []
+        property string xakRequest: ""
+        property string xakResult: ""
+        property string fmtKind: "vdoc"
+        property string fmtTitle: "Untitled"
+        property string fmtResult: ""
+        property string convPath: ""
+        property string convResult: ""
+        property string dupRoot: VoltraDaemon.fileSystem.currentPath
+        property string dupStatus: ""
+        property var dupGroups: []
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 16
+            spacing: 10
+
+            RowLayout {
+                spacing: 6
+                Repeater {
+                    model: ["Search", "Xak Ops", "Formats", "Convert", "Duplicates"]
+                    Rectangle {
+                        width: 96; height: 28; radius: 6
+                        color: toolsPopup.activeTab === index ? "#a855f7" : "#22FFFFFF"
+                        Text { anchors.centerIn: parent; text: modelData; color: "white"; font.pixelSize: 11; font.bold: true }
+                        MouseArea { anchors.fill: parent; onClicked: toolsPopup.activeTab = index }
+                    }
+                }
+                Item { Layout.fillWidth: true }
+                Button { text: "Close"; onClicked: toolsPopup.close() }
+            }
+
+            // Tab 0: content search
+            ColumnLayout {
+                visible: toolsPopup.activeTab === 0
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: 8
+                RowLayout {
+                    TextField { Layout.fillWidth: true; placeholderText: "search text"; text: toolsPopup.searchQuery; onTextChanged: toolsPopup.searchQuery = text; color: "white" }
+                    TextField { Layout.preferredWidth: 220; placeholderText: "root folder"; text: toolsPopup.searchRoot; onTextChanged: toolsPopup.searchRoot = text; color: "white" }
+                }
+                RowLayout {
+                    Button {
+                        text: "Search (real)"
+                        onClicked: {
+                            toolsPopup.searchStatus = "searching..."
+                            toolsPopup.searchResults = []
+                            VoltraDaemon.fileSearch.search(toolsPopup.searchRoot, toolsPopup.searchQuery, "plain", false, "", 0, 100)
+                        }
+                    }
+                    Button { text: "Stop"; onClicked: VoltraDaemon.fileSearch.cancel() }
+                    Button { text: "Clear"; onClicked: { toolsPopup.searchResults = []; VoltraDaemon.fileSearch.clearResults() } }
+                }
+                Connections {
+                    target: VoltraDaemon.fileSearch
+                    function onResultsChanged() { toolsPopup.searchResults = VoltraDaemon.fileSearch.results }
+                    function onStatusChanged() { toolsPopup.searchStatus = VoltraDaemon.fileSearch.statusLine }
+                }
+                Text { text: toolsPopup.searchStatus; color: "#99FFFFFF"; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                ListView {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    model: toolsPopup.searchResults
+                    delegate: Rectangle {
+                        width: ListView.view.width
+                        height: 34
+                        color: index % 2 === 0 ? "#08FFFFFF" : "transparent"
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.margins: 6
+                            Text { text: modelData.path; color: "white"; font.pixelSize: 10; elide: Text.ElideMiddle; Layout.fillWidth: true }
+                            Text { text: "L" + modelData.line; color: "#a855f7"; font.pixelSize: 10 }
+                        }
+                    }
+                }
+            }
+
+            // Tab 1: Xak natural-language ops
+            ColumnLayout {
+                visible: toolsPopup.activeTab === 1
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: 8
+                TextField { Layout.fillWidth: true; placeholderText: "e.g. find all pdfs larger than 10 mb in my home"; text: toolsPopup.xakRequest; onTextChanged: toolsPopup.xakRequest = text; color: "white" }
+                RowLayout {
+                    Button {
+                        text: "Run (stage)"
+                        onClicked: { toolsPopup.xakResult = VoltraDaemon.fileOpsAssistant.handleFileRequest(toolsPopup.xakRequest, false) }
+                    }
+                    Button {
+                        text: "Confirm pending"
+                        onClicked: { toolsPopup.xakResult = VoltraDaemon.fileOpsAssistant.commitPending("delete") }
+                    }
+                    Button { text: "Clear"; onClicked: { VoltraDaemon.fileOpsAssistant.clearPending(); toolsPopup.xakResult = "" } }
+                }
+                Connections {
+                    target: VoltraDaemon.fileOpsAssistant
+                    function onLastActionChanged() { toolsPopup.xakResult = VoltraDaemon.fileOpsAssistant.lastActionText }
+                }
+                ScrollView {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    TextArea { text: toolsPopup.xakResult; color: "white"; readOnly: true; wrapMode: Text.Wrap; font.pixelSize: 11 }
+                }
+            }
+
+            // Tab 2: Voltra formats
+            ColumnLayout {
+                visible: toolsPopup.activeTab === 2
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: 8
+                RowLayout {
+                    ComboBox {
+                        model: VoltraDaemon.formattedDocuments.supportedKinds()
+                        onCurrentTextChanged: toolsPopup.fmtKind = currentText
+                    }
+                    TextField { Layout.fillWidth: true; placeholderText: "title"; text: toolsPopup.fmtTitle; onTextChanged: toolsPopup.fmtTitle = text; color: "white" }
+                }
+                RowLayout {
+                    Button {
+                        text: "Create real container"
+                        onClicked: { toolsPopup.fmtResult = VoltraDaemon.formattedDocuments.createDocument(toolsPopup.fmtKind, toolsPopup.fmtTitle, "") }
+                    }
+                    Button { text: "Refresh view"; onClicked: VoltraDaemon.fileSystem.refreshView() }
+                }
+                Text { text: toolsPopup.fmtResult; color: "#99FFFFFF"; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                Text { text: "Open any .vdoc/.vsheet/.vslide/.vnote/.vart/.vmx file with the Open button to read its real container."; color: "#66FFFFFF"; font.pixelSize: 10; wrapMode: Text.Wrap; Layout.fillWidth: true }
+            }
+
+            // Tab 3: executable conversion
+            ColumnLayout {
+                visible: toolsPopup.activeTab === 3
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: 8
+                TextField { Layout.fillWidth: true; placeholderText: "path to .exe/.deb/.dmg"; text: toolsPopup.convPath; onTextChanged: toolsPopup.convPath = text; color: "white" }
+                RowLayout {
+                    Button {
+                        text: "Inspect (real magic bytes)"
+                        onClicked: {
+                            var r = VoltraDaemon.execConvert.inspect(toolsPopup.convPath)
+                            toolsPopup.convResult = "kind=" + r.kind + "\n" + r.note + "\nwine=" + r.wineAvailable
+                        }
+                    }
+                    Button {
+                        text: "Convert to flatpak"
+                        onClicked: { toolsPopup.convResult = VoltraDaemon.execConvert.convert(toolsPopup.convPath, "flatpak") }
+                    }
+                }
+                ScrollView {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    TextArea { text: toolsPopup.convResult; color: "white"; readOnly: true; wrapMode: Text.Wrap; font.pixelSize: 11 }
+                }
+            }
+
+            // Tab 4: duplicate finder
+            ColumnLayout {
+                visible: toolsPopup.activeTab === 4
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: 8
+                TextField { Layout.fillWidth: true; placeholderText: "root folder"; text: toolsPopup.dupRoot; onTextChanged: toolsPopup.dupRoot = text; color: "white" }
+                RowLayout {
+                    Button {
+                        text: "Scan (real SHA-256)"
+                        onClicked: { toolsPopup.dupStatus = "scanning..."; VoltraDaemon.duplicateFinder.scan(toolsPopup.dupRoot, 0, 0, "") }
+                    }
+                    Button { text: "Stop"; onClicked: VoltraDaemon.duplicateFinder.cancel() }
+                    Button { text: "Clear"; onClicked: { VoltraDaemon.duplicateFinder.clearGroups(); toolsPopup.dupGroups = []; toolsPopup.dupStatus = "" } }
+                }
+                Connections {
+                    target: VoltraDaemon.duplicateFinder
+                    function onGroupsChanged() { toolsPopup.dupGroups = VoltraDaemon.duplicateFinder.groups }
+                    function onStatusChanged() { toolsPopup.dupStatus = VoltraDaemon.duplicateFinder.statusLine }
+                }
+                Text { text: toolsPopup.dupStatus; color: "#99FFFFFF"; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                ListView {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    model: toolsPopup.dupGroups
+                    delegate: Rectangle {
+                        width: ListView.view.width
+                        height: 60
+                        color: "#08FFFFFF"
+                        ColumnLayout {
+                            anchors.fill: parent
+                            anchors.margins: 4
+                            Text { text: "group " + index + "  digest " + modelData.digest + "  wasted " + modelData.wastedBytes; color: "#a855f7"; font.pixelSize: 10 }
+                            Repeater {
+                                model: modelData.rows
+                                Text { text: modelData.path + "  (" + modelData.size + ")"; color: "white"; font.pixelSize: 9; elide: Text.ElideMiddle }
                             }
                         }
                     }

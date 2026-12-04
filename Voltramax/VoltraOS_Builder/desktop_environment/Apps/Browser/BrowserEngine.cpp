@@ -14,6 +14,9 @@ BrowserEngine::BrowserEngine(QObject *parent) : QObject(parent) {
     m_workerPool->setMaxThreadCount(8); // Enterprise 8-core utilization
     qDebug() << "[BrowserEngine] Thread Pool allocated with 8 cores.";
 
+    // Network request stack (QNetworkAccessManager wrapper; owned as a child)
+    m_networkStack = new NetworkRequest(this);
+
     // Load AdBlocker
     initializeBlockList();
     
@@ -30,6 +33,97 @@ BrowserEngine::~BrowserEngine() {
     qDebug() << "[BrowserEngine] Shutting down, persisting state...";
     persistBookmarksToDisk();
     m_workerPool->waitForDone(3000);
+}
+
+// ============================================================================
+// NETWORK REQUEST STACK
+// ============================================================================
+
+NetworkRequest::NetworkRequest(BrowserEngine *engine)
+    : QObject(engine),
+      m_manager(new QNetworkAccessManager(this)),
+      m_timeoutMs(30000),          // 30s default, same as common browser practice
+      m_engine(engine)
+{
+}
+
+NetworkRequest::~NetworkRequest() = default;   // children (m_manager) are owned
+
+QNetworkReply *NetworkRequest::send(const QString &url, const QString &method,
+                                    const QByteArray &body,
+                                    const QMap<QString, QString> &headers)
+{
+    const QUrl parsed(url);
+    if (!parsed.isValid()
+        || (parsed.scheme() != QLatin1String("http")
+            && parsed.scheme() != QLatin1String("https"))) {
+        const QString error = QStringLiteral("Invalid URL: %1").arg(url);
+        qWarning() << "[BrowserEngine/NET]" << error;
+        emit errorOccurred(error, QNetworkReply::UnknownNetworkError);
+        return nullptr;
+    }
+
+    QNetworkRequest req(parsed);
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                     QNetworkRequest::NoLessSafeRedirectPolicy);
+    for (auto it = m_defaultHeaders.constBegin(); it != m_defaultHeaders.constEnd(); ++it)
+        req.setRawHeader(it.key().toUtf8(), it.value().toUtf8());
+    for (auto it = headers.constBegin(); it != headers.constEnd(); ++it)
+        req.setRawHeader(it.key().toUtf8(), it.value().toUtf8());
+
+    QNetworkReply *reply = nullptr;
+    const QByteArray verb = method.toUpper().toLatin1();
+    if (verb == "POST")        reply = m_manager->post(req, body);
+    else if (verb == "PUT")    reply = m_manager->put(req, body);
+    else if (verb == "DELETE") reply = m_manager->deleteResource(req);
+    else if (verb == "HEAD")   reply = m_manager->head(req);
+    else                       reply = m_manager->get(req);
+
+    // Enforce the configured timeout with a real single-shot timer that
+    // aborts the transfer; the timer dies with the reply.
+    if (m_timeoutMs > 0) {
+        QTimer *timer = new QTimer(reply);
+        timer->setSingleShot(true);
+        connect(timer, &QTimer::timeout, reply, &QNetworkReply::abort);
+        timer->start(m_timeoutMs);
+    }
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        if (reply->error() != QNetworkReply::NoError)
+            emit errorOccurred(reply->errorString(), int(reply->error()));
+        emit responseReceived(reply);   // receivers use the reply synchronously
+        reply->deleteLater();
+    });
+    return reply;
+}
+
+void NetworkRequest::setTimeout(int ms) { m_timeoutMs = qMax(0, ms); }
+
+void NetworkRequest::addDefaultHeader(const QString &key, const QString &value)
+{
+    m_defaultHeaders.insert(key, value);
+}
+
+void NetworkRequest::clearDefaultHeaders() { m_defaultHeaders.clear(); }
+
+QNetworkReply *NetworkRequest::get(const QString &url)
+{
+    return send(url, QStringLiteral("GET"), QByteArray(), {});
+}
+
+QNetworkReply *NetworkRequest::post(const QString &url, const QByteArray &body)
+{
+    return send(url, QStringLiteral("POST"), body, {});
+}
+
+QNetworkReply *NetworkRequest::put(const QString &url, const QByteArray &body)
+{
+    return send(url, QStringLiteral("PUT"), body, {});
+}
+
+QNetworkReply *NetworkRequest::remove(const QString &url)
+{
+    return send(url, QStringLiteral("DELETE"), QByteArray(), {});
 }
 
 // ============================================================================
@@ -148,7 +242,8 @@ void BrowserEngine::closeTab(int tabIndex) {
 // VFS BOOKMARKING
 // ============================================================================
 
-void BrowserEngine::addBookmark(const QString& url, const QString& title) {
+void BrowserEngine::addBookmark(const QString& url, const QString& title, const QString& folderId) {
+    Q_UNUSED(folderId); // flat VFS store today; folder ids arrive for API parity
     QMutexLocker locker(&m_bookmarksMutex);
     QString entry = url + "::" + title;
     if (!m_bookmarks.contains(entry)) {

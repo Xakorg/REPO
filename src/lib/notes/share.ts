@@ -249,6 +249,11 @@ export class ShareEngine {
     const headRef = doc(this.firestore, SHARED_COLLECTIONS.heads, docId);
     const existing = await getDoc(headRef);
     if (existing.exists() && existing.data().ownerId === uid) return;
+    // A head that exists under a different owner must never be merged over:
+    // `merge` would overwrite `ownerId`. Same rule as revokeSharing/assertOwner.
+    if (existing.exists() && existing.data().ownerId !== uid) {
+      throw new ShareError('Only the owner can change sharing settings.', 'not-owner');
+    }
 
     await setDoc(
       headRef,
@@ -343,11 +348,15 @@ export class ShareEngine {
       { merge: true },
     );
 
-    // Add to the head's editor array so the Firestore rule admits them.
+    // Sync the head's editor array with the ACL so the Firestore rule agrees
+    // with it. The removal branch matters: re-adding an existing collaborator
+    // with a weaker permission overwrites their ACL entry, and leaving them in
+    // `editors` would silently keep their write access alive.
     const headRef = doc(this.firestore, SHARED_COLLECTIONS.heads, docId);
     const head = await getDoc(headRef);
     const editors = new Set<string>((head.data()?.editors as string[]) ?? []);
     if (permission === 'edit') editors.add(principal);
+    else editors.delete(principal);
     await setDoc(headRef, { editors: Array.from(editors) }, { merge: true });
 
     await this.writeAudit(docId, {

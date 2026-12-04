@@ -1,0 +1,38 @@
+#ifndef VOLTRA_QTWEBENGINEQUICK_SHIM_H
+#define VOLTRA_QTWEBENGINEQUICK_SHIM_H
+
+// ----------------------------------------------------------------------------
+// VoltraOS Desktop - QtWebEngineQuick compatibility shim
+// ============================================================================
+//
+// Core/main.cpp (FROZEN) does:
+//
+//     #include <QtWebEngineQuick>
+//     QtWebEngineQuick::initialize();
+//
+// Qt 6.12.0 does not ship Qt WebEngine for ANY Windows binary package -
+// the official repository has no qtwebengine add-on for win64_mingw,
+// win64_llvm_mingw OR win64_msvc2022_64 (verified against
+// download.qt.io/online/qtsdkrepository). This machine also has no
+// Visual Studio kit. WebEngine is therefore unobtainable here.
+//
+// desktop_environment/CMakeLists.txt prefers the REAL Qt6WebEngineQuick
+// package whenever it exists (find_package ... QUIET) and only falls back
+// to this header when it does not. Consequences, stated honestly:
+//
+//   * QtWebEngineQuick::initialize() is a no-op - nothing is simulated.
+//   * QML that does `import QtWebEngine 1.10` (VoltraBrowser.qml,
+//     Xakcode's preview/browser panels) fails at load time with Qt's own
+//     "module not found" error - the launcher surfaces that error text in
+//     a notification rather than pretending to render a page.
+//
+// Everything else in the desktop (clock, weather, wallpaper engine,
+// launcher, search, hardware telemetry) is unaffected: none of it goes
+// through WebEngine.
+// ============================================================================
+
+namespace QtWebEngineQuick {
+inline void initialize() {}
+}
+
+#endif // VOLTRA_QTWEBENGINEQUICK_SHIM_H

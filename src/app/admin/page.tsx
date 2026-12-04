@@ -17,7 +17,8 @@ import {
   X,
   Trophy,
   Coins,
-  RefreshCw
+  RefreshCw,
+  Rocket
 } from "lucide-react";
 import {
   Table,
@@ -31,7 +32,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { useFirestore, useUser, useAuth, useCollection, useMemoFirebase, useDoc, updateDocumentNonBlocking, deleteDocumentNonBlocking, setDocumentNonBlocking, addDocumentNonBlocking } from "@/firebase";
-import {  collection, doc, query, limit, orderBy, serverTimestamp, getDoc, getDocs, getCountFromServer, getAggregateFromServer, sum , increment } from "firebase/firestore";
+import {  collection, doc, query, limit, orderBy, serverTimestamp, getDoc, getDocs, getCountFromServer, getAggregateFromServer, sum , increment, where } from "firebase/firestore";
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Sparkles, TerminalSquare, Activity } from "lucide-react";
@@ -231,9 +232,16 @@ export default function AdminDashboardPage() {
     return query(collection(firestore, "reports"), orderBy("timestamp", "desc"), limit(50));
   }, [mounted, firestore, hasAccess]);
 
+  const pendingAppsQuery = useMemoFirebase(() => {
+    if (!mounted || !firestore || !hasAccess) return null;
+    return query(collection(firestore, "voltra_app_store"), where("status", "==", "pending_review"), orderBy("submittedAt", "desc"), limit(50));
+  }, [mounted, firestore, hasAccess]);
+
   const { data: allUsers, isLoading: isLoadingUsers } = useCollection(usersQuery);
   const { data: supportMessages, isLoading: isLoadingSupport } = useCollection(contactMessagesQuery);
   const { data: globalReports, isLoading: isLoadingReports } = useCollection(reportsQuery);
+
+  const { data: pendingApps, isLoading: isLoadingPendingApps } = useCollection(pendingAppsQuery);
 
   const handleSetPowers = () => {
     if (!firestore || !userToManage) return;
@@ -284,6 +292,16 @@ export default function AdminDashboardPage() {
       toast({ variant: "destructive", title: "Failed to send reply" });
     } finally {
       setIsSendingReply(false);
+    }
+  };
+
+  const handleReviewApp = async (id: string, action: 'approve' | 'reject') => {
+    try {
+      const res = await callAdminApi('/api/store/review', { id, action });
+      if (!res.ok) throw new Error(res.error || 'review failed');
+      toast({ title: action === 'approve' ? 'App approved & published' : 'App rejected' });
+    } catch (e: any) {
+      toast({ variant: 'destructive', title: 'Review failed', description: e?.message || String(e) });
     }
   };
 
@@ -481,6 +499,9 @@ export default function AdminDashboardPage() {
           </TabsTrigger>
           <TabsTrigger value="hotfix" className="flex-1 rounded-[1rem] md:rounded-[2rem] h-full font-black uppercase text-[10px] tracking-widest data-[state=active]:bg-primary text-black bg-white/5 hover:bg-white/10">
             <TerminalSquare className="w-4 h-4 mr-2 hidden sm:inline" /> AI Hotfix
+          </TabsTrigger>
+          <TabsTrigger value="appreview" className="flex-1 rounded-[1rem] md:rounded-[2rem] h-full font-black uppercase text-[10px] tracking-widest data-[state=active]:bg-primary">
+            <Rocket className="w-4 h-4 mr-2 hidden sm:inline" /> App Review
           </TabsTrigger>
         </TabsList>
 
@@ -879,6 +900,43 @@ export default function AdminDashboardPage() {
               </div>
            </Card>
         </TabsContent>
+        <TabsContent value="appreview" className="animate-in slide-in-from-bottom-8">
+           <Card className="glass-card rounded-[2rem] md:rounded-[4rem] border-white/20 overflow-hidden shadow-2xl bg-black/40">
+              <div className="p-6 md:p-12 border-b-4 border-white/10 bg-white/5">
+                 <h2 className="text-3xl md:text-5xl font-black uppercase italic tracking-tighter text-white">App Review Queue</h2>
+                 <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-[0.4em] mt-2">48-hour human review of submitted apps</p>
+              </div>
+              <ScrollArea className="h-[600px]">
+                 <div className="divide-y divide-white/5">
+                    {isLoadingPendingApps ? (
+                      <div className="py-20 flex justify-center"><Loader2 className="animate-spin w-12 h-12 text-primary opacity-20" /></div>
+                    ) : (!pendingApps || pendingApps.length === 0) ? (
+                      <div className="py-40 text-center opacity-20 font-black uppercase tracking-widest">No apps pending review</div>
+                    ) : (
+                      pendingApps.map((app: any) => (
+                        <div key={app.id} className="p-6 md:p-10 hover:bg-white/5 transition-all space-y-4">
+                           <div className="flex flex-wrap items-center gap-4">
+                              <span className="text-2xl font-black italic text-white">{app.appName}</span>
+                              <Badge className="bg-amber-500/20 text-amber-400 border-none font-black text-[9px] px-4 py-1 uppercase">v{app.version}</Badge>
+                              <span className="text-[9px] font-black text-muted-foreground uppercase opacity-40">{app.submittedAt?.seconds ? new Date(app.submittedAt.seconds * 1000).toLocaleString() : '...'}</span>
+                              {app.reviewDueAt?.seconds && <span className="text-[9px] font-black text-amber-400 uppercase">due {new Date(app.reviewDueAt.seconds * 1000).toLocaleString()}</span>}
+                           </div>
+                           <p className="text-sm text-zinc-300">{app.description}</p>
+                           {app.scanReport && (
+                             <p className="text-[10px] font-mono text-zinc-500">scan: {app.scanReport.verdict} · {app.scanReport.magic} · entropy {app.scanReport.entropy}</p>
+                           )}
+                           <div className="flex gap-3">
+                              <Button onClick={() => handleReviewApp(app.id, 'approve')} className="rounded-xl h-10 px-6 font-black uppercase text-[10px] tracking-widest bg-green-600 hover:bg-green-500 text-white">Approve & Publish</Button>
+                              <Button onClick={() => handleReviewApp(app.id, 'reject')} variant="outline" className="rounded-xl h-10 px-6 font-black uppercase text-[10px] tracking-widest border-rose-500/30 text-rose-400 hover:bg-rose-500/10">Reject</Button>
+                           </div>
+                        </div>
+                      ))
+                    )}
+                 </div>
+              </ScrollArea>
+           </Card>
+        </TabsContent>
+
       </Tabs>
 
       {/* Admin quick tools: seed and remove */}

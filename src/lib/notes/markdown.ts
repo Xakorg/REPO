@@ -714,6 +714,10 @@ export function htmlToMarkdown(source: string): string {
   /** Stack of open block element names. */
   const open: string[] = [];
   let listDepth = 0;
+  /** Type of each open list: true for `<ol>`, false for `<ul>`. Needed so each
+   * `<li>` renders with the marker of its PARENT list — the li tag itself
+   * carries no ordered/unordered information. */
+  const listOrderedStack: boolean[] = [];
 
   const push = (text: string): void => {
     if (text) out.push(text);
@@ -831,6 +835,7 @@ export function htmlToMarkdown(source: string): string {
         if (closing) {
           push(listDepth > 0 ? '' : '');
           listDepth = Math.max(0, listDepth - 1);
+          listOrderedStack.pop();
           separate();
         } else {
           if (listDepth > 0) push('');
@@ -838,14 +843,15 @@ export function htmlToMarkdown(source: string): string {
           const tag = name === 'ol' && start ? `${parseInt(start, 10)}. ` : '- ';
           push(tag);
           listDepth++;
+          listOrderedStack.push(name === 'ol');
         }
         continue;
       }
       if (name === 'li') {
         if (!closing) {
           const indent = '  '.repeat(Math.max(0, listDepth - 1));
-          const orderedMatch = /^\s*<li[^>]*>/i.test(rawTag);
-          push(orderedMatch ? `${indent}1. ` : `${indent}- `);
+          const ordered = listOrderedStack.length > 0 && listOrderedStack[listOrderedStack.length - 1];
+          push(ordered ? `${indent}1. ` : `${indent}- `);
         }
         continue;
       }
@@ -915,9 +921,12 @@ export function htmlToMarkdown(source: string): string {
       }
       if (name === 'br' || name === 'meta' || name === 'link') continue;
 
-      // Unknown element: preserve it so nothing is silently lost.
+      // Unknown element: preserve it so nothing is silently lost. The slice
+      // starts right after the tag name so the separating space and any
+      // attributes survive (e.g. `<details open>` must not become
+      // `<detailsopen>`).
       unsupported(`<${name}> element`);
-      push(closing ? `</${name}>` : `<${name}${rawTag.slice(1 + name.length + 1, -1).trim()}>`);
+      push(closing ? `</${name}>` : `<${name}${rawTag.slice(1 + name.length, -1).trim()}>`);
       continue;
     }
 
@@ -980,11 +989,14 @@ export function htmlToText(html: string): string {
     .replace(/<\/(p|div|h[1-6]|li|tr|blockquote)>/gi, '\n')
     .replace(/<[^>]+>/g, '')
     .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
+    // `&amp;` MUST be decoded last. Decoding it first would turn the literal
+    // text `&amp;lt;` into `&lt;` and then into `<`, corrupting user content
+    // that legitimately contains entity names.
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }

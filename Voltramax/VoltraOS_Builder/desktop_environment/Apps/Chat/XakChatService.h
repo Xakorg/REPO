@@ -16,7 +16,10 @@
 #include <QMutex>
 #include <QThreadPool>
 #include <QRunnable>
+#include <QQueue>
 #include <QSqlDatabase>
+#include <QSqlQuery>
+#include <QSqlError>
 #include <QSqlQuery>
 #include <QSqlError>
 #include <QFile>
@@ -31,12 +34,9 @@
 #include <QLocale>
 #include <QSettings>
 
-// OpenSSL AES-256 includes
-#include <openssl/evp.h>
-#include <openssl/rand.h>
-#include <openssl/aes.h>
-#include <openssl/sha.h>
-#include <openssl/err.h>
+// AES-256 for message encryption - self-contained FIPS-197/CBC implementation
+// (the MinGW toolchain ships no OpenSSL; see Apps/Chat/AES256.h).
+#include "AES256.h"
 
 // ----------------------------------------------------------------------------
 // VoltraOS - Native XakChat Backend Service (Expanded)
@@ -171,6 +171,9 @@ public:
     QString generateMessageId();
     bool initialize();
     void cleanup();
+    // The session master key this worker generated in initialize() - the
+    // service needs it for per-message encrypt/decrypt/fingerprint.
+    QByteArray masterKey() const { return m_masterKey; }
 
 signals:
     void encryptionReady();
@@ -220,9 +223,13 @@ signals:
     void queueSizeChanged(int size);
 
 private:
-    QPriorityQueue<MessageQueueItem> m_highPriorityQueue;
-    QPriorityQueue<MessageQueueItem> m_normalPriorityQueue;
-    QPriorityQueue<MessageQueueItem> m_lowPriorityQueue;
+    // One FIFO per priority band - the band itself carries the priority, so
+    // within a band plain FIFO order is the correct semantics. (Qt has no
+    // QPriorityQueue; QQueue's enqueue/dequeue/isEmpty/size API is what the
+    // worker code uses.)
+    QQueue<MessageQueueItem> m_highPriorityQueue;
+    QQueue<MessageQueueItem> m_normalPriorityQueue;
+    QQueue<MessageQueueItem> m_lowPriorityQueue;
     mutable QMutex m_mutex;
     int m_maxQueueSize;
     int m_totalQueued;
@@ -261,8 +268,10 @@ private:
     QMutex m_mutex;
 };
 
-// Search worker for message search
-class SearchWorker : public QQRunnable {
+// Search worker for message search. QRunnable is not a QObject, so the
+// QObject base comes first (moc requires it) and QRunnable follows - the
+// standard Qt pattern for a signal-emitting pool task.
+class SearchWorker : public QObject, public QRunnable {
     Q_OBJECT
 public:
     explicit SearchWorker(QObject *parent = nullptr);
@@ -338,6 +347,8 @@ public:
 
     // Message properties
     QVariantList messages() const;
+    QVariantList typingUsers() const;
+    int unreadCount() const;
     void setActiveChannel(const QString &channelId);
     QString activeChannel() const;
 
@@ -465,12 +476,13 @@ private slots:
     void onSearchTimer();
 
 private:
-    void populateMockData();
+    void populateSeedData();
     void updateChannelsForServer();
     void broadcastMessage(const QString &message);
     void loadOfflineMessages();
     void saveOfflineMessages();
     void updateUnreadCount();
+    void updateUnreadCountLocked(); // caller must hold m_mutex
     void deliverOfflineMessages();
     void initializeEncryption();
     void initializeMessageQueue();
@@ -481,10 +493,12 @@ private:
     QString generateId();
     ChatMessage createMessage(const QString &channelId, const QString &senderId,
                                const QString &senderName, const QString &text);
+    QVariantMap createMessageVariant(const ChatMessage &msg);
     void encryptAndStoreMessage(ChatMessage &msg);
     void decryptAndDisplayMessage(ChatMessage &msg);
     void processReaction(const QString &messageId, const QString &emoji, bool toggle);
     void cleanupVoiceRecording();
+    void cleanupVoicePlayback();
     void processForwarding(const QString &messageId, const QString &targetChannel);
     void checkBlockedMessage(const QString &senderId);
 
@@ -515,12 +529,12 @@ private:
     QTimer *m_typingTimer;
 
     // Feature 2: Message Queue with Priority
+    // (pumped by m_messageQueueProcessTimer in the constructor)
     MessageQueueWorker *m_messageQueue;
-    QTimer *m_queueTimer;
 
     // Feature 3: Offline Message Storage
+    // (flushed by m_offlineStorageTimer in the constructor)
     OfflineStorageWorker *m_offlineStorage;
-    QTimer *m_offlineTimer;
 
     // Feature 1: Encryption
     EncryptionWorker *m_encryption;

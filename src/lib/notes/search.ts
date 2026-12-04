@@ -602,11 +602,13 @@ export function excerptOf(body: string): string {
     .replace(/<\/(p|div|h[1-6]|li|tr|blockquote|pre)>/gi, ' ')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
+    // `&amp;` MUST be decoded last, otherwise the literal text `&amp;lt;`
+    // would be unescaped twice (to `<`) and corrupt the excerpt.
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&')
     .replace(/\[\[([^\]|#]+)(?:\|([^\]]*))?\]\]/g, (_all, target, label) => String(label ?? target))
     .replace(/\s+/g, ' ')
     .trim();

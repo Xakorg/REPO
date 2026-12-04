@@ -45,7 +45,14 @@ export async function POST(req: Request) {
     await setDoc(doc(firestore, "oauth_codes", code), { ...codeData, used: true });
 
     // 3. Issue Access Token
-    const accessToken = "xak_at_" + Math.random().toString(36).substring(2, 15) + Date.now().toString(36);
+    // The access token IS the bearer credential (and the Firestore doc id), so
+    // it must come from a cryptographically secure RNG. Math.random() is a
+    // seeded PRNG — those tokens are predictable/brute-forceable, which would
+    // let anyone read a user's profile through /api/oauth/userinfo.
+    const randomBytes = new Uint8Array(32);
+    crypto.getRandomValues(randomBytes);
+    const accessToken =
+      "xak_at_" + Array.from(randomBytes, (b) => b.toString(16).padStart(2, "0")).join("");
     
     // Store token
     await setDoc(doc(firestore, "oauth_tokens", accessToken), {

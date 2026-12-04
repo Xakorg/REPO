@@ -5,6 +5,15 @@
 #include <stddef.h>
 #include <sys/types.h>
 
+#if defined(_WIN32) && !defined(VMX_SOCKLEN_T_DEFINED)
+#define VMX_SOCKLEN_T_DEFINED
+// MinGW only surfaces socklen_t through the Winsock headers; the socket
+// prototypes below need the name without dragging all of Winsock into every
+// translation unit that includes this bridge. A duplicate typedef of the same
+// type is legal in C++11+, so a later Winsock include cannot clash.
+typedef int socklen_t;
+#endif
+
 /**
  * ============================================================================
  * VOLTRA OS ENTERPRISE - NATIVE LINUX SYSCALL BRIDGE V2.0

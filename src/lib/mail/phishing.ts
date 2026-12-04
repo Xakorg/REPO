@@ -83,6 +83,8 @@ export interface AuthservEntry {
   selector: string | null;
   /** Human readable reason, e.g. `550 5.7.1 No SPF policy`. */
   reason: string | null;
+  /** DMARC policy token from the property list, e.g. `p=reject`. */
+  policy?: string | null;
 }
 
 const PROTO_RE = /\b(spf|dkim|dmarc|arc)=([A-Za-z0-9._+\-@]+)(?:\s+(.*?))?(?=\s{2,}(?:spf|dkim|dmarc|arc)=|$)/g;
@@ -103,6 +105,10 @@ export function parseAuthservIds(value: string): AuthservEntry[] {
     const domainMatch = /\b(?:smtp\.mailfrom|header\.d|from)=([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+|\[[0-9a-f:.]+\]|none)/i.exec(rest);
     const selectorMatch = /\bdkim=header\.i=@?([A-Za-z0-9._%+\-]+)/i.exec(rest);
     const reasonMatch = /\b\d{3}\s+[\d.]+\s+([^;]+)/.exec(rest);
+    // The DMARC policy lives in the property list after the verdict —
+    // `dmarc=fail (p=reject; dis=none)` — where reasonMatch (which wants an
+    // SMTP code) can never see it.
+    const policyMatch = /\bp=(?:reject|quarantine|none)\b/i.exec(rest);
     out.push({
       method,
       verdict,
@@ -110,6 +116,7 @@ export function parseAuthservIds(value: string): AuthservEntry[] {
       domain: domainMatch ? domainMatch[1].toLowerCase() : null,
       selector: selectorMatch ? selectorMatch[1] : null,
       reason: reasonMatch ? reasonMatch[1].trim() : null,
+      policy: policyMatch ? policyMatch[0] : null,
     });
   }
   return out;
@@ -134,19 +141,25 @@ export function envelopeSenderDomain(headers: HeaderMap, fromDomain: string | nu
 export function parseAuthResults(headers: HeaderMap, fromDomain: string | null): MailAuthResults {
   const result: MailAuthResults = { spf: "none", dkim: "none", dmarc: "none" };
 
-  const arValues = [
-    headerValue(headers, "authentication-results"),
-    headerValue(headers, "arc-authentication-results"),
-  ].filter((v): v is string => Boolean(v));
+  const primaryValue = headerValue(headers, "authentication-results");
+  const arcValue = headerValue(headers, "arc-authentication-results");
 
   const entries: AuthservEntry[] = [];
-  for (const value of arValues) {
+  const arcEntries: AuthservEntry[] = [];
+  const collect = (value: string | null, into: AuthservEntry[]): void => {
+    if (!value) return;
     // Multiple authserv-ids appear on separate lines after unfolding.
-    for (const line of value.split(/\r\n/)) {
-      entries.push(...parseAuthservIds(line));
-    }
-  }
+    for (const line of value.split(/\r\n/)) into.push(...parseAuthservIds(line));
+  };
+  collect(primaryValue, entries);
+  collect(arcValue, arcEntries);
 
+  // ONLY the primary header carries this receiving MTA's verdicts for this
+  // message. ARC results describe an earlier hop and routinely report
+  // `spf=pass` for the very envelope that forged the message — pooling them
+  // into the same list (and preferring any `pass` wherever one exists) let
+  // spoofed mail inherit a pass from its own forgery trail, and made the ARC
+  // "tempered" fallback below unreachable. ARC is used only as ARC evidence.
   const pick = (method: string): AuthservEntry | undefined =>
     entries.filter((e) => e.method === method).find((e) => e.verdict === "pass") ??
     entries.find((e) => e.method === method);
@@ -189,13 +202,14 @@ export function parseAuthResults(headers: HeaderMap, fromDomain: string | null):
   const dmarc = pick("dmarc");
   if (dmarc) {
     result.dmarc = dmarc.verdict;
-    const policyMatch = /\bdis=none\b/i.exec(dmarc.reason ?? "") ?? /\bp=none\b/i.exec(dmarc.reason ?? "");
-    result.dmarcPolicy = dmarc.reason ? "p=quarantine" : undefined;
-    void policyMatch;
-    result.dmarcPolicy = dmarc.reason ?? undefined;
+    // Publish only a real policy token (`p=reject|quarantine|none`). The old
+    // code computed a match, threw it away with `void`, assigned a hardcoded
+    // "p=quarantine" and then overwrote that with the entire raw reason text —
+    // the policy itself was never reported.
+    result.dmarcPolicy = dmarc.policy ?? undefined;
   }
 
-  const arcChain = entries.filter((e) => e.method === "arc" && e.verdict === "pass");
+  const arcChain = [...entries, ...arcEntries].filter((e) => e.method === "arc" && e.verdict === "pass");
   if (arcChain.length > 0 && result.spf === "fail" && result.dkim === "fail") {
     // ARC validated an upstream forgery attempt; the message was not spoofed.
     result.spf = "tempered";
@@ -265,6 +279,47 @@ function textOfHtml(html: string): string {
   return html.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 }
 
+/**
+ * TLDs that mark a token as a genuine DOMAIN CLAIM rather than a product or
+ * file name. Without this guard, link text like "Node.js" or "file.txt" would
+ * register as a claimed domain and flag every honest link as deceptive.
+ */
+const CLAIMED_TLDS = new Set([
+  "com", "net", "org", "edu", "gov", "mil", "int", "info", "biz", "io", "ai",
+  "app", "dev", "co", "me", "tv", "pro", "shop", "online", "site", "store",
+  "uk", "de", "fr", "nl", "it", "es", "pt", "ch", "se", "no", "fi", "dk",
+  "pl", "cz", "ie", "at", "be", "gr", "ru", "ua", "ro", "hu",
+  "ca", "us", "mx", "br", "ar", "cl", "au", "nz", "jp", "cn", "kr", "in",
+  "sg", "hk", "tw", "za", "ng", "ke", "eg", "il", "tr", "ae", "sa", "qa",
+  "xyz", "top", "click", "club", "icu", "live", "work", "tech", "fun", "cw",
+]);
+
+/**
+ * The registrable domain a piece of link TEXT claims to be, or null when the
+ * text makes no domain claim.
+ *
+ * The previous implementation fed non-email text to
+ * `extractDomain(`${text}@placeholder`)`, which can never succeed —
+ * `extractDomain` rejects the dotless `placeholder` domain — so the classic
+ * "text says www.paypal.com, href says evil.com" deception was structurally
+ * undetectable; only email-shaped label text was ever checked.
+ */
+function claimedDomainFromText(text: string): string | null {
+  const t = text.trim().toLowerCase();
+  if (!t) return null;
+  if (t.includes("@")) return registrableDomain(extractDomain(t)) || null;
+  for (const token of t.split(/[\s,;:()\[\]<>"'`]+/)) {
+    let host = token.replace(/^https?:\/\//, "");
+    host = host.split(/[/?#]/)[0];
+    host = host.replace(/^[.]+/, "").replace(/[.,;:!?)\]]+$/, "");
+    if (host.length < 4 || !host.includes(".")) continue;
+    if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(host)) continue;
+    if (!CLAIMED_TLDS.has(host.split(".").pop() ?? "")) continue;
+    return registrableDomain(host);
+  }
+  return null;
+}
+
 /** Extracts every anchor in the HTML plus every bare URL in the text part. */
 export function scanLinks(html: string, text: string): ScannedLink[] {
   const out: ScannedLink[] = [];
@@ -300,14 +355,22 @@ function describeLink(href: string, labelText: string): ScannedLink | null {
   if (!href) return null;
   let url: URL;
   try {
-    url = new URL(href.startsWith("mailto:") || href.startsWith("tel:") ? href : `https://${href.replace(/^\/+/, "")}`);
+    // Only absolutise hrefs that carry NO scheme. Blindly prefixing
+    // `https://` would turn `https://paypal.com` into
+    // `https://https://paypal.com`, whose hostname parses as the literal
+    // string `https` — every host-based rule (shortener, deceptive TLD,
+    // punycode, bare IP, plain HTTP) would then run against `"https"` and
+    // never fire on a real link.
+    const candidate = href.trim();
+    const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(candidate);
+    url = new URL(hasScheme ? candidate : `https://${candidate.replace(/^\/+/, "")}`);
   } catch {
     return null;
   }
   const hostRaw = url.hostname.toLowerCase();
   const ipLiteral = /^\d{1,3}(\.\d{1,3}){3}$/.test(hostRaw) || hostRaw.startsWith("[");
   const registrable = registrableDomain(hostRaw);
-  const textRegistrable = registrableDomain(extractDomain(labelText.includes("@") ? labelText : `${labelText}@placeholder`));
+  const textRegistrable = claimedDomainFromText(labelText);
   const deceptive =
     textRegistrable !== null &&
     textRegistrable.length > 3 &&
