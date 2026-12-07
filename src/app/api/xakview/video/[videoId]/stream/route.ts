@@ -27,7 +27,7 @@ import { uploadRoot } from '../../../_shared/uploadStore';
  * which reads to the user as "the upload broke". So we implement RFC 7233
  * properly: single ranges, open-ended ranges, suffix ranges, `206 Partial
  * Content`, `Content-Range`, `Accept-Ranges: bytes`, and `416` with a
- * satisfiable `Content-Range: bytes */size` for a range that starts past the
+ * satisfiable `Content-Range: bytes *\/size` for a range that starts past the
  * end.
  *
  * Ownership

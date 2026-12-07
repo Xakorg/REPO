@@ -228,7 +228,7 @@ export async function deriveKeys(params: KdfParams): Promise<{
     ),
     api.importKey(
       'raw',
-      macBytes as unknown as BufferSource',
+      macBytes as unknown as BufferSource,
       { name: 'HMAC', hash: 'SHA-256' },
       false,
       ['sign', 'verify'],

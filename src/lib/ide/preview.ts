@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @fileOverview The preview bundler and sandbox document builder.
  *
  * This is a real (small) bundler: it walks the import graph starting from an
@@ -498,7 +498,7 @@ ${result.styles.map((style) => `<style data-xak-src="${escapeHtml(style.path)}">
   /**
    * Load every bare specifier the bundle asked for, as real ESM from the
    * pinned CDN URLs. Failure is reported to the console and the preview, not
-   * swallowed: a missing `react` must be visible.
+   * swallowed: a missing \`react\` must be visible.
    */
   function loadAllExternals() {
     var jobs = EXTERNAL_MODULES.map(function (entry) {
@@ -526,7 +526,7 @@ ${result.styles.map((style) => `<style data-xak-src="${escapeHtml(style.path)}">
     var exports = Object.create(null);
     return {
       exports: exports,
-      // `__x` is bound to the module so nested closures in that module resolve
+      // \`__x\` is bound to the module so nested closures in that module resolve
       // the right factory even after evaluation finishes.
       __x: function (tag, props) {
         var children = Array.prototype.slice.call(arguments, 2);
@@ -549,7 +549,7 @@ ${result.styles.map((style) => `<style data-xak-src="${escapeHtml(style.path)}">
     };
   }
 
-  // Global `__x` is rebound per module execution so nested closures work.
+  // Global \`__x\` is rebound per module execution so nested closures work.
   var currentModule = null;
   function defineModule(id, factory) {
     var api = makeModuleApi(id);
@@ -588,7 +588,7 @@ ${result.styles.map((style) => `<style data-xak-src="${escapeHtml(style.path)}">
     __xak.version = RUNTIME_VERSION;
   });
 
-  // `__x` used by transformed JSX resolves through the current module.
+  // \`__x\` used by transformed JSX resolves through the current module.
   window.__x = function (tag, props) {
     var children = Array.prototype.slice.call(arguments, 2);
     return { __jsx: true, tag: tag, props: props || null, children: children };
@@ -663,7 +663,7 @@ ${result.styles.map((style) => `<style data-xak-src="${escapeHtml(style.path)}">
   window.__xakModules = registry;
   window.__xakRender = render;
   window.__xakState = INITIAL_STATE;
-  // `require` inside a bundled module resolves through the registry and throws
+  // \`require\` inside a bundled module resolves through the registry and throws
   // on a genuinely missing id, so a typo fails loudly instead of silently.
   defineModule.registry = registry;
 
@@ -697,7 +697,7 @@ ${result.styles.map((style) => `<style data-xak-src="${escapeHtml(style.path)}">
   };
 
   // Kick off the real sequence: load external ESM, then evaluate the bundle
-  // in dependency order, then mount. The `window.__xakBundle` factory is
+  // in dependency order, then mount. The \`window.__xakBundle\` factory is
   // installed by the script tag that follows this one.
   var launch = function () {
     loadAllExternals()
