@@ -1,0 +1,13 @@
+{
+  "name": "bandforge-web-store",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "BandForge Firebase Hosting store, developer studio, and Mi Fitness setup guide. Static, no build step, no runtime npm dependencies.",
+  "scripts": {
+    "test": "node tests/validate.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

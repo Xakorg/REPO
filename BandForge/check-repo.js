@@ -40,7 +40,7 @@ const codeFiles = files.filter((f) => /\.(kt|js|py|html|css|json|kts|xml|toml)$/
 /* 1. no placeholders ---------------------------------------------------- */
 const badMarkers = [];
 for (const f of codeFiles) {
-  if (/README|ARCHITECTURE|CONTRACT/i.test(f)) continue;
+  if (/README|ARCHITECTURE|CONTRACT|check-repo\.js/i.test(f)) continue;
   const t = fs.readFileSync(f, 'utf8');
   const hits = t.match(/\b(TODO|FIXME|XXX|PLACEHOLDER)\b/g);
   if (hits) badMarkers.push(rel(f) + ' (' + [...new Set(hits)].join(',') + ')');

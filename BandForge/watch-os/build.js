@@ -105,4 +105,5 @@ function main() {
   console.log('wrote android-app/app/src/main/assets/bandforge_os.bin');
 }
 
-main();
+if (require.main === module) main();
+module.exports = { build: main };
