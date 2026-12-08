@@ -1,0 +1,30 @@
+# BandForge build artifacts and local tooling
+
+# Android / Gradle
+android-app/.gradle/
+android-app/build/
+android-app/app/build/
+android-app/local.properties
+android-app/.idea/
+android-app/app/release/
+*.jks
+*.keystore
+
+# Web store
+web-store/node_modules/
+web-store/.firebase/
+web-store/public/downloads/*.apk
+.firebase/
+
+# Python bridge
+desktop-bridge/__pycache__/
+desktop-bridge/.venv/
+desktop-bridge/venv/
+*.pyc
+
+# Shared
+build/
+out/
+*.log
+.DS_Store
+Thumbs.db

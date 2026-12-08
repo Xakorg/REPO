@@ -1,0 +1,260 @@
+{
+  "appId": "266269998",
+  "appName": "2048",
+  "fileSize": 638121,
+  "magic": "0x1234A55A",
+  "resources": [
+    {
+      "name": "2048.js",
+      "nameOffset": "0x2cf4f",
+      "role": "application code (Vela JS)",
+      "fmt": "js",
+      "codeBytes": 4414,
+      "slotBytes": 10087,
+      "trailerOffset": "0x2f6bd",
+      "trailerValue": 7748
+    },
+    {
+      "name": "down.bin",
+      "nameOffset": "0x2f6d1",
+      "role": "chevron down (template leftover)",
+      "fmt": "bgra",
+      "header": "05 b0 80 05 00 00 00 00 00 00 00 00",
+      "width": 44,
+      "height": 44,
+      "pixelBytes": 7744,
+      "dataOffset": "0x2f6e5"
+    },
+    {
+      "name": "Info.bin",
+      "nameOffset": "0x31531",
+      "role": "i-button (leftover)",
+      "fmt": "bgra",
+      "header": "05 b0 80 05 00 00 00 00 00 00 00 00",
+      "width": 44,
+      "height": 44,
+      "pixelBytes": 7744,
+      "dataOffset": "0x31545"
+    },
+    {
+      "name": "left.bin",
+      "nameOffset": "0x33391",
+      "role": "chevron left (leftover)",
+      "fmt": "bgra",
+      "header": "05 b0 80 05 00 00 00 00 00 00 00 00",
+      "width": 44,
+      "height": 44,
+      "pixelBytes": 7744,
+      "dataOffset": "0x333a5"
+    },
+    {
+      "name": "n_1024.bin",
+      "nameOffset": "0x351f1",
+      "role": "2048 tile \"1024\" (leftover)",
+      "fmt": "bgra",
+      "header": "05 a8 40 05 00 00 00 00 00 00 00 00",
+      "width": 42,
+      "height": 42,
+      "pixelBytes": 7056,
+      "dataOffset": "0x35207"
+    },
+    {
+      "name": "n_128.bin",
+      "nameOffset": "0x36da3",
+      "role": "2048 tile \"128\" (leftover)",
+      "fmt": "bgra",
+      "header": "05 a8 40 05 00 00 00 00 00 00 00 00",
+      "width": 42,
+      "height": 42,
+      "pixelBytes": 7056,
+      "dataOffset": "0x36db8"
+    },
+    {
+      "name": "n_16.bin",
+      "nameOffset": "0x38954",
+      "role": "2048 tile \"16\" (leftover)",
+      "fmt": "bgra",
+      "header": "05 a8 40 05 00 00 00 00 00 00 00 00",
+      "width": 42,
+      "height": 42,
+      "pixelBytes": 7056,
+      "dataOffset": "0x38968"
+    },
+    {
+      "name": "n_2.bin",
+      "nameOffset": "0x3a504",
+      "role": "2048 tile \"2\" (leftover)",
+      "fmt": "bgra",
+      "header": "05 a8 40 05 00 00 00 00 00 00 00 00",
+      "width": 42,
+      "height": 42,
+      "pixelBytes": 7056,
+      "dataOffset": "0x3a517"
+    },
+    {
+      "name": "n_2048.bin",
+      "nameOffset": "0x3c0b3",
+      "role": "2048 tile \"2048\" (leftover)",
+      "fmt": "bgra",
+      "header": "05 a8 40 05 00 00 00 00 00 00 00 00",
+      "width": 42,
+      "height": 42,
+      "pixelBytes": 7056,
+      "dataOffset": "0x3c0c9"
+    },
+    {
+      "name": "n_256.bin",
+      "nameOffset": "0x3dc65",
+      "role": "2048 tile \"256\" (leftover)",
+      "fmt": "bgra",
+      "header": "05 a8 40 05 00 00 00 00 00 00 00 00",
+      "width": 42,
+      "height": 42,
+      "pixelBytes": 7056,
+      "dataOffset": "0x3dc7a"
+    },
+    {
+      "name": "n_32.bin",
+      "nameOffset": "0x3f816",
+      "role": "2048 tile \"32\" (leftover)",
+      "fmt": "bgra",
+      "header": "05 a8 40 05 00 00 00 00 00 00 00 00",
+      "width": 42,
+      "height": 42,
+      "pixelBytes": 7056,
+      "dataOffset": "0x3f82a"
+    },
+    {
+      "name": "n_4.bin",
+      "nameOffset": "0x413c6",
+      "role": "operator glyph \"/\"",
+      "fmt": "bgra",
+      "header": "04 a8 40 05 00 00 00 00 00 00 00 00",
+      "width": 21,
+      "height": 42,
+      "pixelBytes": 3528,
+      "dataOffset": "0x413d9"
+    },
+    {
+      "name": "n_512.bin",
+      "nameOffset": "0x421ad",
+      "role": "operator glyph \"x\"",
+      "fmt": "bgra",
+      "header": "04 a8 40 05 00 00 00 00 00 00 00 00",
+      "width": 21,
+      "height": 42,
+      "pixelBytes": 3528,
+      "dataOffset": "0x421c2"
+    },
+    {
+      "name": "n_64.bin",
+      "nameOffset": "0x42f96",
+      "role": "operator glyph \"+\"",
+      "fmt": "bgra",
+      "header": "04 a8 40 05 00 00 00 00 00 00 00 00",
+      "width": 21,
+      "height": 42,
+      "pixelBytes": 3528,
+      "dataOffset": "0x42faa"
+    },
+    {
+      "name": "n_8.bin",
+      "nameOffset": "0x43d7e",
+      "role": "operator glyph \"-\"",
+      "fmt": "bgra",
+      "header": "04 a8 40 05 00 00 00 00 00 00 00 00",
+      "width": 21,
+      "height": 42,
+      "pixelBytes": 3528,
+      "dataOffset": "0x43d91"
+    },
+    {
+      "name": "over.bin",
+      "nameOffset": "0x44b65",
+      "role": "\"Game Over!\" (leftover)",
+      "fmt": "bgra",
+      "header": "05 98 a2 04 00 00 00 00 00 00 00 00",
+      "width": 166,
+      "height": 37,
+      "pixelBytes": 24568,
+      "dataOffset": "0x44b79"
+    },
+    {
+      "name": "reset.bin",
+      "nameOffset": "0x4ab7d",
+      "role": "重置 / reset (leftover)",
+      "fmt": "bgra",
+      "header": "05 98 81 07 00 00 00 00 00 00 00 00",
+      "width": 102,
+      "height": 60,
+      "pixelBytes": 24480,
+      "dataOffset": "0x4ab92"
+    },
+    {
+      "name": "return.bin",
+      "nameOffset": "0x50b3e",
+      "role": "返回 / back  -> exit_game()",
+      "fmt": "bgra",
+      "header": "04 98 81 08 00 00 00 00 00 00 00 00",
+      "width": 51,
+      "height": 68,
+      "pixelBytes": 13872,
+      "dataOffset": "0x50b54"
+    },
+    {
+      "name": "right.bin",
+      "nameOffset": "0x54190",
+      "role": "chevron right (leftover)",
+      "fmt": "bgra",
+      "header": "05 b0 80 05 00 00 00 00 00 00 00 00",
+      "width": 44,
+      "height": 44,
+      "pixelBytes": 7744,
+      "dataOffset": "0x541a5"
+    },
+    {
+      "name": "R_67.bin",
+      "nameOffset": "0x55ff1",
+      "role": "invisible tap target (fully transparent) x17",
+      "fmt": "bgra",
+      "header": "05 a8 40 05 00 00 00 00 00 00 00 00",
+      "width": 42,
+      "height": 42,
+      "pixelBytes": 7056,
+      "dataOffset": "0x56005"
+    },
+    {
+      "name": "up.bin",
+      "nameOffset": "0x57ba1",
+      "role": "chevron up (leftover)",
+      "fmt": "bgra",
+      "header": "05 b0 80 05 00 00 00 00 00 00 00 00",
+      "width": 44,
+      "height": 44,
+      "pixelBytes": 7744,
+      "dataOffset": "0x57bb3"
+    },
+    {
+      "name": "win.bin",
+      "nameOffset": "0x599ff",
+      "role": "\"You Win!\" (leftover)",
+      "fmt": "bgra",
+      "header": "05 ec a1 04 00 00 00 00 00 00 00 00",
+      "width": 123,
+      "height": 37,
+      "pixelBytes": 18204,
+      "dataOffset": "0x59a12"
+    },
+    {
+      "name": "bg.bin",
+      "nameOffset": "0x5e13a",
+      "role": "full-screen keypad background",
+      "fmt": "rgb565",
+      "header": "04 00 43 3d 00 00 00 00 00 00 00 00",
+      "width": 192,
+      "height": 490,
+      "pixelBytes": 188160,
+      "dataOffset": "0x5e14c"
+    }
+  ]
+}

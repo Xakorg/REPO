@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">BandForge</string>
+    <string name="accessibility_service_label">BandForge Screen Mirror</string>
+    <string name="accessibility_service_description">Lets BandForge mirror the phone UI to the band and forward remote taps. Only active while you enable it in Android Settings.</string>
+    <string name="channel_api_name">BandForge API server</string>
+    <string name="channel_api_description">Keeps the local REST and WebSocket endpoint alive while enabled.</string>
+    <string name="channel_sync_name">BandForge sync</string>
+    <string name="channel_sync_description">Background Google sync and band data builds.</string>
+    <string name="api_service_title">BandForge API is running</string>
+    <string name="api_service_text">Local REST + WebSocket endpoint active</string>
+    <string name="api_service_stop">Stop</string>
+    <string name="boot_restart_failed">BandForge could not restart the API service</string>
+</resources>
