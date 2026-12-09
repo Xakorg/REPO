@@ -82,6 +82,8 @@ dependencies {
 
     implementation(libs.playservices.auth)
     implementation(libs.mlkit.digital.ink)
+    implementation(libs.androidx.media3.common)
+    implementation(libs.androidx.media3.exoplayer)
 
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.okhttp)

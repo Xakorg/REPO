@@ -18,6 +18,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.BluetoothConnected
+import androidx.compose.material.icons.filled.BluetoothDisabled
+import androidx.compose.material.icons.filled.BatteryFull
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.DirectionsWalk
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Mail
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -42,10 +58,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.bandforge.app.core.BandStatus
+import com.bandforge.app.core.FlashPhase
+import com.bandforge.app.core.FlashProgress
+import com.bandforge.app.core.OnboardingState
+import com.bandforge.app.core.BandForgeSettings
 import com.bandforge.app.ui.theme.CardBorder
 import com.bandforge.app.ui.theme.CardSurface
 import com.bandforge.app.ui.theme.Crimson
+import com.bandforge.app.ui.theme.DimSurface
 import com.bandforge.app.ui.theme.Emerald
+import com.bandforge.app.ui.theme.Gold
 import com.bandforge.app.ui.theme.Mint
 import com.bandforge.app.ui.theme.TextPrimary
 import com.bandforge.app.ui.theme.TextSecondary
@@ -428,6 +452,254 @@ fun BulletRow(text: String, accent: Color = Mint) {
             text = text,
             style = MaterialTheme.typography.bodySmall,
             color = TextSecondary,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+fun OnboardingBanner(
+    state: OnboardingState,
+    onPickLog: () -> Unit,
+    onManualPair: () -> Unit
+) {
+    BandForgeCard(padding = 16.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Welcome to BandForge",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = TextPrimary
+                )
+                Text(
+                    text = "Step ${state.step}/3",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Mint
+                )
+            }
+            Text(
+                text = "Pair your Mi Band 8 by importing the Mi Fitness export log (.log or .zip) or entering MAC + auth key manually.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextSecondary
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ActionButton(
+                    text = "Pick Log File",
+                    onClick = onPickLog,
+                    icon = Icons.Filled.FolderOpen,
+                    filled = true
+                )
+                ActionButton(
+                    text = "Manual Pair",
+                    onClick = onManualPair,
+                    icon = Icons.Filled.Settings,
+                    filled = false
+                )
+            }
+            if (state.devices.isNotEmpty()) {
+                Text(
+                    text = "Found ${state.devices.size} device(s): ${state.devices.joinToString(", ") { it.name + " (" + it.macAddress + ")" }}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Mint
+                )
+            }
+            if (state.error.isNotBlank()) {
+                Text(
+                    text = state.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Crimson
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ConnectionCard(
+    status: BandStatus,
+    onConnect: () -> Unit,
+    onDisconnect: () -> Unit,
+    onFind: () -> Unit,
+    onVibrate: () -> Unit,
+    onReflash: () -> Unit,
+    flashProgress: FlashProgress
+) {
+    BandForgeCard(padding = 16.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier.size(12.dp)
+                            .background(
+                                if (status.connected) Mint else Crimson,
+                                CircleShape
+                            )
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = if (status.connected) "Connected" else "Disconnected",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (status.connected) Mint else Crimson
+                        )
+                        if (status.deviceName.isNotBlank()) {
+                            Text(
+                                text = "${status.deviceName} • ${status.address}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                }
+                if (flashProgress.active) {
+                    LinearProgressIndicator(
+                        progress = { flashProgress.progress.coerceIn(0f, 1f) },
+                        modifier = Modifier.width(120.dp).height(4.dp),
+                        color = Gold,
+                        trackColor = CardBorder
+                    )
+                }
+            }
+            if (flashProgress.active) {
+                Text(
+                    text = "${flashProgress.phase.uppercase()} ${flashProgress.percentLabel} - ${flashProgress.message}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Gold
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (!status.connected) {
+                    ActionButton(
+                        text = "Connect",
+                        onClick = onConnect,
+                        icon = Icons.Filled.Bluetooth,
+                        filled = true
+                    )
+                } else {
+                    ActionButton(
+                        text = "Disconnect",
+                        onClick = onDisconnect,
+                        icon = Icons.Filled.BluetoothDisabled,
+                        filled = false
+                    )
+                    ActionButton(
+                        text = "Find Band",
+                        onClick = onFind,
+                        icon = Icons.Filled.Radar,
+                        filled = false
+                    )
+                    ActionButton(
+                        text = "Vibrate",
+                        onClick = onVibrate,
+                        icon = Icons.Filled.Vibration,
+                        filled = false
+                    )
+                }
+                ActionButton(
+                    text = "Re-Flash BDFOS",
+                    onClick = onReflash,
+                    icon = Icons.Filled.FlashOn,
+                    filled = false
+                )
+            }
+            if (status.connected) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    KeyValueRow("Battery", "${status.batteryPercent}%", Mint)
+                    KeyValueRow("RSSI", "${status.rssi} dBm", if (status.rssi > -70) Mint else Gold)
+                    KeyValueRow("OS Flashed", if (status.osFlashed) "Yes" else "No", if (status.osFlashed) Mint else Gold)
+                    KeyValueRow("Auth", if (status.authenticated) "OK" else "No", if (status.authenticated) Mint else Crimson)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun QuickStats(
+    battery: Int,
+    heartRate: Int,
+    steps: Int
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        StatTile(
+            label = "Battery",
+            value = battery.toString(),
+            unit = "%",
+            accent = Mint,
+            modifier = Modifier.weight(1f)
+        )
+        StatTile(
+            label = "Heart Rate",
+            value = if (heartRate > 0) heartRate.toString() else "--",
+            unit = "BPM",
+            accent = Crimson,
+            modifier = Modifier.weight(1f)
+        )
+        StatTile(
+            label = "Steps",
+            value = steps.toString(),
+            accent = Gold,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+fun ShortcutsRow(
+    onFaces: () -> Unit,
+    onNotify: () -> Unit,
+    onAutomate: () -> Unit,
+    onSync: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        ActionButton(
+            text = "Faces & OS",
+            onClick = onFaces,
+            icon = Icons.Filled.Layers,
+            filled = false,
+            modifier = Modifier.weight(1f)
+        )
+        ActionButton(
+            text = "Notify & Mail",
+            onClick = onNotify,
+            icon = Icons.Filled.Mail,
+            filled = false,
+            modifier = Modifier.weight(1f)
+        )
+        ActionButton(
+            text = "Automate",
+            onClick = onAutomate,
+            icon = Icons.Filled.AutoAwesome,
+            filled = false,
+            modifier = Modifier.weight(1f)
+        )
+        ActionButton(
+            text = "Sync & API",
+            onClick = onSync,
+            icon = Icons.Filled.Sync,
+            filled = false,
             modifier = Modifier.weight(1f)
         )
     }

@@ -1,0 +1,31 @@
+# BandForge PC Bridge - Optional dependencies
+# Core dependencies are Python 3.10+ standard library only.
+# The following packages are optional and detected at runtime.
+# Install only what you need for your platform/integrations.
+
+# Windows volume/mic control (preferred; ctypes fallback is built-in)
+pycaw==20240620
+
+# System statistics (required for CPU, RAM, battery, uptime on all platforms)
+psutil==5.9.8
+
+# Apple TV control and pairing via pyatv
+pyatv==0.14.1
+
+# mDNS/Zeroconf service discovery and advertisement
+zeroconf==0.136.1
+
+# System tray icon (Windows/macOS/Linux X11)
+pystray==0.19.5
+Pillow==10.2.0
+
+# ---------------------------------------------------------------------------
+# Build extra (optional): packaging into a standalone Windows EXE.
+# Not installed by default - it is only needed when building
+# dist/BandForgePC.exe with build_exe.ps1 / build_exe.bat.
+#
+#   py -m pip install "pyinstaller>=6.0"
+#
+# (or run: .\build_exe.ps1 -InstallDeps)
+# ---------------------------------------------------------------------------
+# pyinstaller>=6.0

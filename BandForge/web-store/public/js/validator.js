@@ -2,8 +2,9 @@
  * BandForge .bin validator.
  *
  * The Mi Band 8 Vela bundle is a fixed-size firmware image. Only the JavaScript
- * slot may be rewritten by the web store, so every upload is checked against the
- * same byte contract the Android patcher and the desktop tools enforce:
+ * slot may be rewritten (by the Android/desktop patcher, never by this read-only
+ * website), so every BandForge-built bundle is checked against the same byte
+ * contract the patcher and the desktop tools enforce:
  *
  *   size         638121 bytes
  *   magic        uint32 little-endian at 0x00 = 0x1234A55A

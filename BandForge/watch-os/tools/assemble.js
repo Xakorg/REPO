@@ -13,8 +13,8 @@ const SRC = path.join(__dirname, '..', 'src', 'bandforge_os.js');
 
 function assemble() {
   const src = fs.readFileSync(SRC, 'utf8');
-  const lines = src.split('\n');
-  const tokenLine = lines.filter((l) => l.indexOf('BANDFORGE_') >= 0).join('\n');
+  const lines = src.split(/\r?\n/);
+  const tokenLine = lines.filter((l) => l.indexOf('BANDFORGE_') >= 0).join('').trim();
   const body = lines.filter((l) => l.indexOf('BANDFORGE_') < 0).join('\n');
   if (!/BANDFORGE_[A-Z]+_JSON/.test(tokenLine)) throw new Error('no token declarations');
   if (/BANDFORGE_[A-Z]+_JSON/.test(body)) throw new Error('token leaked into payload');
@@ -46,8 +46,9 @@ function assemble() {
     'while(o.length<n){if(g(1)){var d=g(' + DB + ')+1,l=g(' + LB + ')+3;for(j=0;j<l;j++)o+=o.charAt(o.length-d)}' +
     'else o+=String.fromCharCode(g(7))}return o}';
 
+  /* one physical line: the slot must contain only 0x20-0x7E */
   const tail = 'eval(L("' + b85 + '"));';
-  const final = tokenLine + '\n' + loader + '\n' + tail + '\n';
+  const final = tokenLine + loader + tail;
 
   return {
     final,

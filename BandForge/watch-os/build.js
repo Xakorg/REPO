@@ -19,6 +19,7 @@ const R = require('../resources.json');
 const ROOT = path.join(__dirname, '..');
 const BASE = path.join(__dirname, 'base.bin');
 const OUT = path.join(__dirname, 'bandforge_os.bin');
+const STRICT_OUT = path.join(__dirname, 'bandforge_os_strict.bin');
 const ANDROID = path.join(ROOT, 'android-app', 'app', 'src', 'main', 'assets', 'bandforge_os.bin');
 const MAGIC = 0x1234A55A;
 const SIZE = 638121;
@@ -33,22 +34,35 @@ function fail(msg) {
 }
 
 function ensureBase() {
-  if (fs.existsSync(BASE)) return;
-  const ref = path.join(ROOT, '..', 'ref_calculator', 'out', 'clicker20.bin');
-  if (!fs.existsSync(ref)) fail('missing watch-os/base.bin (copy a pristine 638121-byte container there)');
-  fs.copyFileSync(ref, BASE);
-  console.log('seeded watch-os/base.bin from ' + ref);
+  if (!fs.existsSync(BASE)) {
+    fail('missing watch-os/base.bin (vendor the pristine 638121-byte Mi Band 8 container there)');
+  }
 }
 
-function audit(buf, assembled) {
+function verifyBase(buf) {
+  if (buf.length !== SIZE) fail('base size ' + buf.length + ', expected ' + SIZE);
+  if (buf.readUInt32LE(0) !== MAGIC) fail('base magic');
+  if (buf.slice(TRAILER, TRAILER + 3).toString('hex') !== '441e00') fail('base trailer');
+  for (const res of R.resources) {
+    if (!res.header) continue;
+    const off = parseInt(res.dataOffset, 16);
+    const header = Buffer.from(res.header.replace(/ /g, ''), 'hex');
+    if (!buf.slice(off - 12, off).equals(header)) fail('base header mismatch for ' + res.name);
+    if (off + res.pixelBytes > buf.length) fail('base resource overruns EOF: ' + res.name);
+  }
+}
+
+function audit(buf, assembled, base, strictTrailer) {
   if (buf.length !== SIZE) fail('size ' + buf.length + ', expected ' + SIZE);
   if (buf.readUInt32LE(0) !== MAGIC) fail('bad magic');
   const tr = buf.slice(TRAILER, TRAILER + 3);
   if (tr.toString('hex') !== '441e00') fail('bad trailer ' + tr.toString('hex'));
   if (buf.readUInt32LE(PREVIEW - 4) === 0xdeadbeef) fail('preview table damaged');
+  if (strictTrailer && !buf.slice(TRAILER).equals(base.slice(TRAILER))) {
+    fail('strict trailer differs from the stock base');
+  }
 
   const js = buf.slice(JS_OFF, JS_OFF + SLOT).toString('ascii');
-  const end = js.indexOf('\u0020'.repeat(8));
   const body = Buffer.from(assembled.final, 'ascii');
   if (!buf.slice(JS_OFF, JS_OFF + body.length).equals(body)) fail('JS slot content mismatch');
   for (let i = body.length; i < SLOT; i++) {
@@ -56,7 +70,7 @@ function audit(buf, assembled) {
   }
   for (let i = 0; i < body.length; i++) {
     const b = body[i];
-    if (b !== 9 && b !== 10 && b !== 13 && (b < 32 || b > 126)) fail('non-ASCII JS byte at ' + i);
+    if (b < 0x20 || b > 0x7e) fail('non-printable JS byte at ' + i);
   }
   const found = js.match(/BANDFORGE_[A-Z]+_JSON/g) || [];
   if (found.length !== 7) fail('token count ' + found.length);
@@ -69,7 +83,9 @@ function audit(buf, assembled) {
 
 function main() {
   ensureBase();
-  const buf = Buffer.from(fs.readFileSync(BASE));
+  const base = Buffer.from(fs.readFileSync(BASE));
+  verifyBase(base);
+  const buf = Buffer.from(base);
 
   /* pixel data for every generated resource */
   const artMap = art.generate();
@@ -93,8 +109,16 @@ function main() {
   js.copy(buf, JS_OFF);
   buf.fill(0x20, JS_OFF + js.length, JS_OFF + SLOT);
 
-  audit(buf, assembled);
+  /* strict variant: stock pixels, BDFOS JS only, so 0x2F6BD..EOF stays pristine */
+  const strict = Buffer.from(base);
+  js.copy(strict, JS_OFF);
+  strict.fill(0x20, JS_OFF + js.length, JS_OFF + SLOT);
+
+  audit(buf, assembled, base, false);
+  audit(strict, assembled, base, true);
   fs.writeFileSync(OUT, buf);
+  fs.writeFileSync(STRICT_OUT, strict);
+  fs.writeFileSync(path.join(__dirname, 'src', 'assembled.js'), assembled.final);
   fs.mkdirSync(path.dirname(ANDROID), { recursive: true });
   fs.writeFileSync(ANDROID, buf);
 
@@ -102,6 +126,7 @@ function main() {
   console.log('bin ' + buf.length + ' magic 0x' + buf.readUInt32LE(0).toString(16).toUpperCase() +
     ' trailer ' + buf.slice(TRAILER, TRAILER + 3).toString('hex'));
   console.log('wrote watch-os/bandforge_os.bin');
+  console.log('wrote watch-os/bandforge_os_strict.bin');
   console.log('wrote android-app/app/src/main/assets/bandforge_os.bin');
 }
 

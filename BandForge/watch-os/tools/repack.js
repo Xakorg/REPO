@@ -87,6 +87,16 @@ function flag(name, dflt) {
   return i > 0 ? process.argv[i + 1] : dflt;
 }
 
+function buildStrict(jsFile, outFile, label) {
+  const baseFile = path.join(__dirname, '..', 'base.bin');
+  const base = fs.readFileSync(baseFile);
+  const out = pack(jsFile, baseFile, outFile, null);
+  if (!out.slice(TRAILER).equals(base.slice(TRAILER))) {
+    die(label + ': 0x2F6BD..EOF is not byte-identical to the stock base');
+  }
+  console.log('OK   ' + label + ' strict trailer 100% identical');
+}
+
 function main() {
   const jsFile = flag('--js');
   if (jsFile) {
@@ -100,10 +110,28 @@ function main() {
 
   const { build } = require('../build.js');
   build();
+  buildStrict(
+    path.join(__dirname, '..', 'src', 'assembled.js'),
+    path.join(ROOT, 'watch-os', 'bandforge_os_strict.bin'),
+    'BDFOS strict'
+  );
+  buildStrict(
+    path.join(ROOT, 'standalone-bins', 'clicker20', 'app.js'),
+    path.join(ROOT, 'standalone-bins', 'clicker20', 'out', 'clicker20_strict.bin'),
+    'clicker20 strict'
+  );
+  buildStrict(
+    path.join(ROOT, 'standalone-bins', 'salah-dublin', 'app.js'),
+    path.join(ROOT, 'standalone-bins', 'salah-dublin', 'out', 'salah_dublin_strict.bin'),
+    'salah_dublin strict'
+  );
   const bins = [
     ['watch-os/bandforge_os.bin', 'BDFOS'],
+    ['watch-os/bandforge_os_strict.bin', 'BDFOS strict'],
     ['standalone-bins/clicker20/out/clicker20.bin', 'clicker20'],
-    ['standalone-bins/salah-dublin/out/salah_dublin.bin', 'salah_dublin']
+    ['standalone-bins/clicker20/out/clicker20_strict.bin', 'clicker20 strict'],
+    ['standalone-bins/salah-dublin/out/salah_dublin.bin', 'salah_dublin'],
+    ['standalone-bins/salah-dublin/out/salah_dublin_strict.bin', 'salah_dublin strict']
   ];
   console.log('');
   for (const [p, label] of bins) audit(path.join(ROOT, p), label);

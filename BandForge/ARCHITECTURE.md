@@ -37,15 +37,19 @@ same palette. Watch: ASCII only, `font 4163`, colours encoded as `0xRRGGBB`.
 
 * Total size **638 121 bytes**, magic `0x1234A55A` little-endian at offset 0.
 * JS slot: code at `0x2CF56`, capacity **10 087 bytes**, padded with `0x20`.
-* 3-byte JS trailer at `0x2F6BD` = `44 1E 00` — must remain byte-identical.
+* 3-byte JS trailer marker at `0x2F6BD` = `44 1E 00` — must remain byte-identical.
 * Preview table `0x8C04C..EOF` — must remain byte-identical.
 * Images are raw payloads at their manifest `dataOffset`; the 12-byte header before each
   payload is opaque and must not be regenerated.
-* Base bundle: `C:\Users\ridwa\Downloads\mb8_cal_1.1.0 (1).bin`.
+* Custom pixel payloads are the only permitted difference after `0x2F6BD`. Every header,
+  offset, preview-table byte, and non-pixel trailer byte must match the stock base.
+  `*_strict.bin` variants keep stock pixels and satisfy the literal 100% trailer test.
+* Base bundle: `watch-os/base.bin`, vendored from
+  `C:\Users\ridwa\Downloads\mb8_cal_1.1.0 (1).bin` (638 121 bytes, `44 1E 00`).
 * The shipped app keeps app id `266269998` / name `"2048"`; do not rename.
 
-`tools/repack.js`, `tools/audit.js`, `tools/resources.json`, `tools/make-exit.js` are the
-shared toolchain. Subagent 2 copies them into `BandForge/tools/`; every module uses that copy.
+`tools/repack.js`, `tools/hw-audit.js`, `tools/resources.json`, `tools/make-exit.js` are the
+shared toolchain. Every module uses the same constants.
 
 ---
 
@@ -79,15 +83,16 @@ downloads: number (int)      verified: boolean
 createdAt: timestamp         updatedAt: timestamp
 ```
 
-Read is public. Create requires auth + all required fields + `authorUid == request.auth.uid`.
-Update is allowed for the author, or for any authenticated user when the only changed key is
-`downloads`. Delete is author-only. Storage: public read; authenticated write ≤ 2 MiB for
-`bins/{category}/{docId}.bin`, ≤ 1 MiB PNG for `previews/{docId}.png`.
+Read is public; **all writes are denied**. The website is a read-only showcase and download
+catalog: no sign-in, upload studio, publish flow, report form, QR generator, `bandforge://`
+pairing link, or browser auth-key parsing. Listings are published from the Firebase console
+or a separate admin tool. Pairing and flashing happen only inside the Android app; the
+16-byte band auth key never reaches the browser.
 
-### Web deep link
-
-`bandforge://install?id=<docId>` — every card exposes it, plus a locally generated QR (no
-third-party QR service at runtime).
+Storage: public read of `bins/`, `previews/` and `apk/`; all writes denied. The bundled
+offline catalog in `public/js/demo-catalog.js` points at the committed containers in
+`public/downloads/` (BDFOS 1.0, Salah Dublin, Clicker 20, plus creator bundles imported
+from the phone and renamed to English slugs).
 
 ### Binary validation (web + Android + desktop)
 
@@ -97,7 +102,10 @@ DataView.getUint32(0, true) === 0x1234A55A
 bytes[0x2F6BD..0x2F6C0] === [0x44, 0x1E, 0x00]
 ```
 
-All three checks must pass before a file is offered for download/upload/flash.
+All three checks must pass before a BandForge-built file is offered for download or flash.
+Creator bundles imported from elsewhere may have other sizes (all still carry the
+`0x1234A55A` magic); those are hosted without the Verified badge and are never flashed as
+BDFOS.
 
 ---
 

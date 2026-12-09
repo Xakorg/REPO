@@ -6,7 +6,7 @@ companion that flashes and syncs them, and a desktop bridge for PC / TV control.
 
 ```
 BandForge/
-  web-store/          Firebase Hosting store + developer upload studio  (static, no build step)
+  web-store/          Firebase Hosting catalog (static, read-only)
   watch-os/           BandForge OS: 2x2 launcher, Gmail, Tasks, Notes, Remote, Sync
   standalone-bins/    standalone clicker20 and Dublin salah watch apps
   android-app/        Kotlin + Jetpack Compose companion (5 tabs)
@@ -32,26 +32,41 @@ Every watch artifact is a Vela bundle with a fixed layout:
 | preview table | `0x8C04C..EOF` — never regenerated |
 | image payloads | raw pixels at each manifest `dataOffset`; the 12-byte header before each payload is opaque |
 
-All three checks (size, magic, trailer) run before any file is downloaded, uploaded, flashed, or
-published. The web store ships `bin-validator.js`; Android ships `compiler/BinSlotPatcher`; the
-desktop bridge validates with the same constants.
+All three checks (size, magic, 3-byte trailer) run before any BandForge-built file is
+downloaded or flashed. The web store ships `bin-validator.js`; Android ships
+`compiler/BinSlotPatcher`; the desktop bridge validates with the same constants.
 
 `tools/repack.js` patches an existing bundle in place. It never resizes the container and never
-touches the preview table. `tools/audit.js` proves that the output is byte-correct.
+touches the preview table. `tools/hw-audit.js` is the strict hardware audit:
+
+* every shipped bin is exactly 638 121 bytes with magic `0x1234A55A`;
+* the populated JS slot contains no NULs and only `0x20–0x7E`);
+* every byte from `0x2F6BD` to EOF outside the declared pixel payloads is identical to the
+  stock `mb8_cal_1.1.0` container;
+* the `*_strict.bin` variants (stock pixels, BDFOS JS only) leave **all 443 884 bytes** from
+  `0x2F6BD` to EOF byte-for-byte identical to stock.
+
+Custom art is written only into declared RGB565/BGRA pixel regions. That is the one intentional
+difference from the stock trailer; no header, offset, preview table, or non-pixel byte moves.
 
 ---
 
-## 1. Web store (`web-store/`)
+## 1. Web catalog (`web-store/`)
 
-Static Firebase Hosting site: no framework, no bundler, no npm install.
+Static Firebase Hosting site: no framework, no bundler, no npm install. It is deliberately
+**read-only**.
 
-* Store filter is strictly **All / Watchfaces (.bin) / BandForge OS Apps**, plus search and
-  Newest / Most Downloaded sorting.
-* Every card renders a 192x490 preview, verified badge, author, version, downloads, and two
-  actions: direct `.bin` download and **Install via BandForge** (`bandforge://install?id=...`)
-  with a locally generated QR code.
-* **Developer Studio** uploads a `.bin` and PNG only after the live binary checklist passes.
-* If Firebase is unreachable the site stays browsable with clearly labelled demo items.
+* Browse the Android app's five feature tabs and download creator bundles. The store filter is
+  **All / Watchfaces (.bin) / BDFOS Apps**, with search and Newest / Most Downloaded / Name sort.
+* Every card renders a 192x490 canvas preview, verified badge, author, version, downloads, and a
+  direct `.bin` download.
+* There is no sign-in, upload studio, publish flow, report form, QR generator, or auth-key entry.
+  Pairing and flashing happen inside the Android app; the 16-byte band key never reaches the web.
+* The containers in `public/downloads/` (the three BandForge builds plus creator bundles
+  imported from the phone and renamed to English) keep the catalog downloadable when Firebase is
+  unreachable. The live catalog reads `store_items` from Firestore.
+* `firestore.rules` and `storage.rules` deny all writes. Publish new listings from the Firebase
+  console or a separate admin tool.
 
 Deploy:
 
@@ -62,15 +77,15 @@ firebase use bandforge-47576
 firebase deploy --only hosting,firestore,storage
 ```
 
-Before the first upload, enable the Google sign-in provider in Firebase Authentication and add
-the hosting domain to Authorised domains. The Firestore composite indexes are declared in
-`firestore.indexes.json`; deploy them with the command above. The APK is intentionally not
-committed — `web-store/public/downloads/README.txt` explains how to publish a signed build.
+The Firestore composite indexes are declared in `firestore.indexes.json`; deploy them with the
+command above. The APK is intentionally not committed — `web-store/public/downloads/README.txt`
+explains how to publish a signed build. The sample and imported creator containers are committed
+so the bundled catalog always has working downloads.
 
-Security model: public reads; authenticated create with `authorUid == request.auth.uid`;
-author-only update/delete; any signed-in user may increment **only** `downloads`; Storage writes
-are capped at 2 MiB for bins and 1 MiB for PNG previews. The 16-byte band auth key never leaves
-the Android device.
+Security model: public read-only. `firestore.rules` allows `store_items` reads and denies every
+write; `storage.rules` allows reads of `bins/`, `previews/` and `apk/` and denies every write.
+There is no web authentication surface at all. The 16-byte band auth key never leaves the
+Android device.
 
 ---
 
@@ -133,10 +148,14 @@ Build and audit:
 
 ```bash
 cd BandForge
-node watch-os/build.js
-node tools/audit.js "<base bundle>" watch-os/bandforge_os.bin
-node tools/audit.js "<base bundle>" watch-os/bandforge_os.demo.bin
+node watch-os/build.js                 # custom-art BDFOS + strict stock-art copy
+node watch-os/tools/repack.js          # rebuild all six bins and audit every container
+node watch-os/tools/hw-audit.js        # strict hardware safety audit
 ```
+
+`watch-os/bandforge_os_strict.bin` is the same BDFOS JavaScript with the stock pixel payloads;
+use it when a literal byte-identical `0x2F6BD..EOF` trailer is required. The shipped
+`bandforge_os.bin` carries the custom BandForge art.
 
 The two standalone apps are built the same way:
 
@@ -231,6 +250,10 @@ and all shipped `.bin` headers.
 
 ## Honest limitations
 
+* **Custom art vs. literal trailer identity.** Pixel payloads live after `0x2F6BD`, so any custom
+  art necessarily changes those bytes. The shipped bins keep stock headers, offsets, preview table,
+  and every non-pixel byte identical; the `*_strict.bin` variants use stock pixels and pass the
+  literal 100% `0x2F6BD..EOF` test.
 * **Retail sideloading is unproven.** The bundles are structurally valid and run against the
   stub Vela API, but this repository cannot provide a verified install path for patched Vela apps
   on retail Band 8 firmware. Treat flashing as at-your-own-risk.

@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0B0F0E">
+  <meta name="description" content="BandForge — browse the Android app's five tabs and download creator-made Mi Band 8 watchfaces and BDFOS bundles.">
+  <title>BandForge — Watchface &amp; BDFOS Catalog</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="BandForge home">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M16 2 L4 10v12l12 8 12-8V10L16 2zM16 4.5l10 5.5v10l-10 5.5-10-5.5v-10L16 4.5zM16 10l6 3.5v8l-6 3.5-6-3.5v-8L16 10z"/></svg>
+        <span class="brand-text">BandForge</span>
+        <span class="brand-badge">BDF</span>
+      </a>
+      <nav class="header-nav" aria-label="Main navigation">
+        <a href="#features" class="nav-link">Features</a>
+        <a href="#store" class="nav-link">Store</a>
+        <a href="#get-app" class="nav-link">Get the App</a>
+        <a href="downloads/BandForge-v1.0.apk" class="btn btn--primary" data-action="apk" download>APK</a>
+      </nav>
+    </div>
+    <div id="global-banner" class="global-banner" hidden role="status" aria-live="polite">
+      <p id="global-banner-text"></p>
+      <button id="global-retry" class="btn btn--ghost btn--sm" type="button">Reload</button>
+    </div>
+  </header>
+
+  <main id="main">
+    <section id="features" class="hero">
+      <div class="container">
+        <div class="hero-grid">
+          <div class="hero-copy">
+            <h1 class="hero-title">BandForge <span class="hero-accent">BDFOS</span></h1>
+            <p class="hero-tagline">A showcase and download catalog for Mi Band 8 watchfaces and full-OS apps. Browse the Android app's five tabs, then download a verified 638,121-byte bundle.</p>
+            <div class="hero-actions">
+              <a href="#store" class="btn btn--primary btn--lg">Browse Bundles</a>
+              <a href="#mockups" class="btn btn--ghost btn--lg">See the Features</a>
+            </div>
+            <p class="hero-meta"><span id="backend-badge" class="pill pill--demo">Demo</span> Firebase project <code>bandforge-47576</code></p>
+          </div>
+          <div class="hero-mockup" id="mockups" aria-label="Interactive Android and Watch previews">
+            <div class="mockup-frame">
+              <figure class="mockup-phone" data-phone>
+                <figcaption class="mockup-caption">Android App — 5 Tabs</figcaption>
+                <div class="phone-shell">
+                  <div class="phone-notch" aria-hidden="true"></div>
+                  <div class="phone-screen">
+                    <header class="phone-header">
+                      <h2 id="phone-title">Home</h2>
+                      <span class="pill pill--type">Preview</span>
+                    </header>
+                    <nav class="phone-tabs" role="tablist">
+                      <button role="tab" data-phone-tab="home" aria-selected="true" tabindex="0">Home</button>
+                      <button role="tab" data-phone-tab="faces" aria-selected="false" tabindex="-1">Faces &amp; OS</button>
+                      <button role="tab" data-phone-tab="notify" aria-selected="false" tabindex="-1">Notify &amp; Mail</button>
+                      <button role="tab" data-phone-tab="automate" aria-selected="false" tabindex="-1">Automate</button>
+                      <button role="tab" data-phone-tab="sync" aria-selected="false" tabindex="-1">Sync &amp; API</button>
+                    </nav>
+
+                    <div role="tabpanel" data-phone-panel="home" class="phone-panel is-active">
+                      <div class="phone-card">
+                        <div class="phone-card__header">
+                          <strong>Mi Band 8</strong>
+                          <span id="phone-device-status" class="pill pill--live">Connected</span>
+                        </div>
+                        <p id="phone-device-note" class="phone-card__note">BLE owned by BandForge. Mi Fitness stays disconnected.</p>
+                        <div class="phone-metrics">
+                          <div class="phone-metric"><span class="phone-metric__value" id="phone-battery">78%</span><span class="phone-metric__label">Battery</span></div>
+                          <div class="phone-metric"><span class="phone-metric__value" id="phone-hr">68</span><span class="phone-metric__label">BPM</span></div>
+                          <div class="phone-metric"><span class="phone-metric__value" id="phone-steps">6,420</span><span class="phone-metric__label">Steps</span></div>
+                          <div class="phone-metric"><span class="phone-metric__value" id="phone-rssi">-52</span><span class="phone-metric__label">RSSI dBm</span></div>
+                        </div>
+                      </div>
+                      <div class="phone-card">
+                        <h3>First-Connect Auto-Flash</h3>
+                        <p class="phone-card__note">BDFOS is written once per MAC after the first successful 0xFE95 authentication handshake.</p>
+                        <ul class="feature-list">
+                          <li>Per-MAC marker stops repeat flashes</li>
+                          <li>Live flash progress on the dashboard</li>
+                          <li>Manual re-flash stays available</li>
+                          <li>Success only after every ACK and CRC passes</li>
+                        </ul>
+                      </div>
+                      <div class="phone-card">
+                        <h3>Verified Bundles</h3>
+                        <p class="phone-card__note">638,121 bytes · magic 0x1234A55A · trailer 0x2F6BD = 44 1E 00.</p>
+                        <button class="btn btn--primary btn--block" type="button" data-open-store="all">Browse the Catalog</button>
+                      </div>
+                    </div>
+
+                    <div role="tabpanel" data-phone-panel="faces" class="phone-panel" hidden>
+                      <div class="phone-card">
+                        <h3>Watchfaces (.bin)</h3>
+                        <p class="phone-card__note">Browse community watchfaces with 192×490 canvas previews, then download the exact bundle.</p>
+                        <button class="btn btn--primary btn--block" type="button" data-open-store="watchface">Browse Watchfaces</button>
+                      </div>
+                      <div class="phone-card">
+                        <h3>BDFOS Apps</h3>
+                        <p class="phone-card__note">Full eight-applet OS bundles: Gmail, Chat, Tasks, Notes, Calendar, BDF Music, Remote and Games.</p>
+                        <button class="btn btn--primary btn--block" type="button" data-open-store="app">Browse BDFOS Apps</button>
+                      </div>
+                      <div class="phone-card">
+                        <h3>Compiler Checks</h3>
+                        <ul class="feature-list">
+                          <li>Exact 638,121-byte container</li>
+                          <li>Little-endian magic 0x1234A55A</li>
+                          <li>Untouched trailer from 0x2F6BD</li>
+                          <li>Pure-ASCII 10,087-byte JS slot</li>
+                        </ul>
+                      </div>
+                    </div>
+
+                    <div role="tabpanel" data-phone-panel="notify" class="phone-panel" hidden>
+                      <div class="phone-card">
+                        <h3>Google OAuth Hub</h3>
+                        <p class="phone-card__note">Gmail, Google Chat, Tasks, Calendar and Keep / Gnotes sync to the watch at flash time.</p>
+                      </div>
+                      <div class="phone-card">
+                        <h3>Discord Bridge</h3>
+                        <p class="phone-card__note">Direct-reply notifications from Discord DMs and mentions, routed through the desktop bridge.</p>
+                      </div>
+                      <div class="phone-card">
+                        <h3>Per-Sender Vibration Studio</h3>
+                        <p class="phone-card__note">Record custom tap rhythms. Emergency keywords: GOAL, urgent, outside.</p>
+                      </div>
+                      <div class="phone-card">
+                        <h3>Sticky Notes</h3>
+                        <p class="phone-card__note">Auto-respawning wrist reminders. Pin critical alerts until they are acknowledged.</p>
+                      </div>
+                    </div>
+
+                    <div role="tabpanel" data-phone-panel="automate" class="phone-panel" hidden>
+                      <div class="phone-card">
+                        <h3>Typing Manager</h3>
+                        <p class="phone-card__note">Exclusive USB-C / Bluetooth keyboard lock with deviceId isolation. SwiftKey on phone, physical keyboard on watch.</p>
+                      </div>
+                      <div class="phone-card">
+                        <h3>ML Kit Handwriting</h3>
+                        <p class="phone-card__note">Scribble on the watch, decoded offline with Google ML Kit Digital Ink (en-US).</p>
+                      </div>
+                      <div class="phone-card">
+                        <h3>BDF Dual-Channel Audio Router</h3>
+                        <p class="phone-card__note">Bluetooth headphones for BDF Music, phone speaker for system audio, independent volume.</p>
+                      </div>
+                      <div class="phone-card">
+                        <h3>Music Button Webhooks</h3>
+                        <p class="phone-card__note">Single / Double / Triple / Long-press mapped to HTTP GET/POST or MQTT.</p>
+                      </div>
+                      <div class="phone-card">
+                        <h3>Universal Remote Bridges</h3>
+                        <p class="phone-card__note">LG webOS TV, Apple TV MRP and ThinkPad X1 Carbon PC Bridge.</p>
+                      </div>
+                    </div>
+
+                    <div role="tabpanel" data-phone-panel="sync" class="phone-panel" hidden>
+                      <div class="phone-card">
+                        <h3>3-Level Google Calendar Sync</h3>
+                        <p class="phone-card__note">Weeks → Days → Day agenda with a live countdown.</p>
+                      </div>
+                      <div class="phone-card">
+                        <h3>Open-Meteo Dublin Weather</h3>
+                        <p class="phone-card__note">53.3498° N, 6.2603° W — three-day forecast on the launcher tile.</p>
+                      </div>
+                      <div class="phone-card">
+                        <h3>Local REST / WebSocket API</h3>
+                        <p class="phone-card__note">Ktor server on the phone. An API key authenticates desktop bridges.</p>
+                      </div>
+                      <div class="phone-card">
+                        <h3>Outbox Code Parser</h3>
+                        <p class="phone-card__note">R/T/C/N records are decoded into watch payloads during the SYNC transfer.</p>
+                      </div>
+                    </div>
+
+                    <footer class="phone-footer">
+                      <span class="phone-build">BandForge v1.0.0 · <code>bandforge-47576</code></span>
+                    </footer>
+                  </div>
+                </div>
+              </figure>
+
+              <figure class="mockup-watch" data-watch>
+                <figcaption class="mockup-caption">BDFOS Watch — 2×2 Launcher</figcaption>
+                <div class="watch-shell">
+                  <div class="watch-bezel" aria-hidden="true"></div>
+                  <div class="watch-viewport">
+                    <div class="watch-nav" role="navigation" aria-label="Watch pages">
+                      <button type="button" data-watch-prev class="watch-nav__arrow" aria-label="Previous page">‹</button>
+                      <div class="watch-dots" role="tablist">
+                        <button role="tab" data-watch-dot="0" aria-selected="true" aria-label="Page 1"></button>
+                        <button role="tab" data-watch-dot="1" aria-selected="false" aria-label="Page 2"></button>
+                      </div>
+                      <button type="button" data-watch-next class="watch-nav__arrow" aria-label="Next page">›</button>
+                    </div>
+                    <div role="tabpanel" data-watch-page="0" class="watch-page is-active" aria-label="Page 1">
+                      <button type="button" class="watch-tile" data-applet="gmail" aria-label="Gmail"><span class="watch-tile__icon">✉</span><span class="watch-tile__label">Gmail</span></button>
+                      <button type="button" class="watch-tile" data-applet="chat" aria-label="Chat"><span class="watch-tile__icon">💬</span><span class="watch-tile__label">Chat</span></button>
+                      <button type="button" class="watch-tile" data-applet="tasks" aria-label="Tasks"><span class="watch-tile__icon">☑</span><span class="watch-tile__label">Tasks</span></button>
+                      <button type="button" class="watch-tile" data-applet="notes" aria-label="Notes"><span class="watch-tile__icon">📝</span><span class="watch-tile__label">Notes</span></button>
+                    </div>
+                    <div role="tabpanel" data-watch-page="1" class="watch-page" aria-label="Page 2" hidden>
+                      <button type="button" class="watch-tile" data-applet="calendar" aria-label="Calendar"><span class="watch-tile__icon">📅</span><span class="watch-tile__label">Calendar</span></button>
+                      <button type="button" class="watch-tile" data-applet="music" aria-label="BDF Music"><span class="watch-tile__icon">🎵</span><span class="watch-tile__label">Music</span></button>
+                      <button type="button" class="watch-tile" data-applet="remote" aria-label="Remote"><span class="watch-tile__icon">📺</span><span class="watch-tile__label">Remote</span></button>
+                      <button type="button" class="watch-tile" data-applet="games" aria-label="Games"><span class="watch-tile__icon">🎮</span><span class="watch-tile__label">Games</span></button>
+                    </div>
+                    <div id="watch-hint" class="watch-hint" aria-live="polite">Swipe or use arrows — page 1 / 2</div>
+                  </div>
+                  <div id="watch-clock" class="watch-clock" aria-live="off">--:--</div>
+                </div>
+                <div id="watch-applet" class="watch-applet" hidden role="dialog" aria-modal="true" aria-labelledby="watch-applet-title">
+                  <header class="watch-applet__header">
+                    <h3 id="watch-applet-title"></h3>
+                    <button id="watch-back" class="icon-btn icon-btn--small" type="button" aria-label="Back to launcher">✕</button>
+                  </header>
+                  <div id="watch-applet-body" class="watch-applet__body"></div>
+                </div>
+              </figure>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="get-app" class="section section--setup">
+      <div class="container">
+        <header class="section-header">
+          <h2>Get the Android App</h2>
+          <p class="section-lead">This site is a catalog: browse the feature tabs above and download bundles below. Pairing and flashing happen on your phone, never in this browser.</p>
+        </header>
+        <div class="setup-grid">
+          <article class="setup-card">
+            <h3>1. Install BandForge</h3>
+            <p class="setup-note">Download the APK when it is hosted, or build it from the <code>android-app/</code> directory with <code>./gradlew assembleDebug</code>.</p>
+            <a class="btn btn--primary" href="downloads/BandForge-v1.0.apk" data-action="apk" download>Download APK</a>
+          </article>
+          <article class="setup-card">
+            <h3>2. Pair your band</h3>
+            <p class="setup-note">Open the app and import the Mi Fitness log using the 10-tap export. The MAC address and 16-byte auth key stay on your phone and are never entered on this website.</p>
+          </article>
+          <article class="setup-card">
+            <h3>3. Install a bundle</h3>
+            <p class="setup-note">Download a watchface or BDFOS app, then open the file in BandForge. Every bundle is checked for size, magic and the untouched 0x2F6BD trailer before flashing.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="store" class="section section--store">
+      <div class="container">
+        <header class="section-header">
+          <h2>Creator Bundles</h2>
+          <p class="section-lead" id="store-status">Loading the catalog from Firebase project <code>bandforge-47576</code>…</p>
+        </header>
+        <div class="store-toolbar">
+          <div class="store-filters" role="group" aria-label="Category filter">
+            <button type="button" class="filter-btn is-active" data-filter="all" aria-pressed="true">All <span data-filter-count="all">0</span></button>
+            <button type="button" class="filter-btn" data-filter="watchface" aria-pressed="false">Watchfaces (.bin) <span data-filter-count="watchface">0</span></button>
+            <button type="button" class="filter-btn" data-filter="app" aria-pressed="false">BDFOS Apps <span data-filter-count="app">0</span></button>
+          </div>
+          <div class="store-search">
+            <label for="search-input" class="visually-hidden">Search catalog</label>
+            <input type="search" id="search-input" placeholder="Search titles, authors, versions…" aria-describedby="search-hint">
+            <button type="button" id="search-clear" class="icon-btn icon-btn--small" hidden aria-label="Clear search">✕</button>
+            <span id="search-hint" class="visually-hidden">Type to filter listings. Press Escape to clear.</span>
+          </div>
+          <select id="sort-select" class="sort-select" aria-label="Sort order">
+            <option value="newest">Newest</option>
+            <option value="downloads">Most Downloaded</option>
+            <option value="name">Name (A–Z)</option>
+          </select>
+          <button id="store-refresh" class="btn btn--ghost btn--sm" type="button" aria-label="Refresh catalog">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M23 4v6h-6M1 20v-6h6"/></svg>
+          </button>
+        </div>
+        <p class="store-contract"><strong>Bundle contract:</strong> exactly 638121 bytes (638,121) · magic <code>0x1234A55A</code> · trailer <code>0x2F6BD</code> = <code>44 1E 00</code>.</p>
+        <div id="store-grid" class="store-grid" role="list" aria-label="Catalog listings"></div>
+        <div id="store-empty" class="store-empty" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+          <p data-empty-text></p>
+        </div>
+        <p id="store-count" class="store-count" aria-live="polite"></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p class="footer-brand"><span class="brand-mark-inline">BDF</span> BandForge v1.0.0 — <span id="year"></span></p>
+      <p class="footer-links">
+        <a href="#features">Features</a>
+        <a href="#store">Store</a>
+        <a href="#get-app">Get the App</a>
+        <a href="downloads/BandForge-v1.0.apk" data-action="apk">APK</a>
+      </p>
+      <p class="footer-legal">Firebase project <code>bandforge-47576</code> · Read-only catalog · Vanilla ES modules</p>
+    </div>
+  </footer>
+
+  <dialog id="apk-modal" class="modal">
+    <header class="modal-header">
+      <h3>APK Not Hosted</h3>
+      <button type="button" class="icon-btn icon-btn--small" data-close aria-label="Close">✕</button>
+    </header>
+    <div class="modal-body">
+      <p>The <code>BandForge-v1.0.apk</code> file is not currently hosted on this Firebase project.</p>
+      <p>To install the Android app, build it locally from the <code>android-app/</code> directory:</p>
+      <pre class="code-block"><code>cd android-app
+./gradlew assembleDebug
+# Output: app/build/outputs/apk/debug/app-debug.apk</code></pre>
+      <p>Then transfer the APK to your phone and install it.</p>
+    </div>
+    <footer class="modal-footer">
+      <button type="button" class="btn btn--primary" data-close>Understood</button>
+    </footer>
+  </dialog>
+
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="false"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

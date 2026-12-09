@@ -1,0 +1,19 @@
+{
+  "$schema": "https://opencode.ai",
+  "provider": {
+    "openrouter": {
+      "models": {
+        "qwen/qwen3-coder:free": {
+          "options": {
+            "maxTokens": 32000
+          }
+        },
+        "qwen/qwen3-coder": {
+          "options": {
+            "maxTokens": 32000
+          }
+        }
+      }
+    }
+  }
+}

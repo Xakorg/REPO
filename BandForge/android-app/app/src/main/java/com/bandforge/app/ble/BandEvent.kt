@@ -1,0 +1,24 @@
+package com.bandforge.app.ble
+
+/**
+ * Events emitted by [BleConnectionManager] after the Xiaomi 0xFE95 link is live.
+ * Nothing in this package talks to the UI; the repository translates events into flows.
+ */
+sealed interface BandEvent {
+    data class Authenticated(val macAddress: String, val atMs: Long) : BandEvent
+    data class Disconnected(val macAddress: String, val reason: String) : BandEvent
+    data class GestureDetected(val gesture: String, val atMs: Long) : BandEvent
+    data class NotificationDismissed(
+        val packageName: String,
+        val title: String,
+        val atMs: Long
+    ) : BandEvent
+
+    data class OutboxCode(val code: String, val atMs: Long) : BandEvent
+    data class HeartRateSample(val bpm: Int, val atMs: Long) : BandEvent
+    data class StepSample(val steps: Int, val atMs: Long) : BandEvent
+    data class Battery(val percent: Int, val atMs: Long) : BandEvent
+    data class Rssi(val dbm: Int, val atMs: Long) : BandEvent
+    data class TransferAck(val sequence: Int, val status: Int) : BandEvent
+    data class Log(val message: String) : BandEvent
+}

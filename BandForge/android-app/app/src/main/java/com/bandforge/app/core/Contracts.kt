@@ -110,8 +110,39 @@ data class BandStatus(
     val firmware: String = "",
     val address: String = "",
     val deviceName: String = "",
-    val lastSeenMs: Long = 0L
+    val lastSeenMs: Long = 0L,
+    val osFlashed: Boolean = false
 )
+
+/** Phases of the BDFOS patch + upload pipeline surfaced to the UI. */
+object FlashPhase {
+    const val IDLE = "idle"
+    const val PREPARING = "preparing"
+    const val PATCHING = "patching"
+    const val UPLOADING = "uploading"
+    const val VERIFYING = "verifying"
+    const val DONE = "done"
+    const val FAILED = "failed"
+}
+
+data class FlashProgress(
+    val phase: String = FlashPhase.IDLE,
+    val progress: Float = 0f,
+    val message: String = "",
+    val mac: String = "",
+    val automatic: Boolean = false,
+    val bytesSent: Int = 0,
+    val totalBytes: Int = BinSpec.SIZE
+) {
+    val active: Boolean
+        get() = phase == FlashPhase.PREPARING ||
+            phase == FlashPhase.PATCHING ||
+            phase == FlashPhase.UPLOADING ||
+            phase == FlashPhase.VERIFYING
+
+    val percentLabel: String
+        get() = "${(progress.coerceIn(0f, 1f) * 100f).toInt()}%"
+}
 
 data class WatchDevice(
     val name: String,
@@ -355,6 +386,7 @@ data class BandForgeSettings(
  */
 interface BandForgeRepository {
     val bandStatus: StateFlow<BandStatus>
+    val flashProgress: StateFlow<FlashProgress>
     val heartRate: StateFlow<List<SamplePoint>>
     val steps: StateFlow<List<SamplePoint>>
     val settings: StateFlow<BandForgeSettings>
@@ -385,6 +417,7 @@ interface BandForgeRepository {
     suspend fun pairWatch(device: WatchDevice): Result<BandStatus>
     suspend fun pairManualDevice(mac: String, authKeyHex: String, name: String): Result<BandStatus>
     suspend fun forgetWatch(): Result<Unit>
+    suspend fun completeOnboarding(): Result<Unit>
     suspend fun connectBand(): Result<BandStatus>
     suspend fun disconnectBand()
     suspend fun disconnectForMiFitness(): Result<Unit>
@@ -400,6 +433,7 @@ interface BandForgeRepository {
     suspend fun refreshStore(): Result<List<StoreItem>>
     suspend fun downloadAndFlash(item: StoreItem, onProgress: (Float) -> Unit): Result<Unit>
     suspend fun flashLocalBin(uri: Uri, onProgress: (Float) -> Unit): Result<Unit>
+    suspend fun reflashBandForgeOs(): Result<Unit>
 
     /* ---- Google / mail / chat / tasks / calendar / keep ---- */
     suspend fun signInGoogle(accessToken: String, email: String): Result<GoogleStatus>

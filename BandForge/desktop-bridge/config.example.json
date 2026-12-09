@@ -1,0 +1,48 @@
+{
+  "host": "0.0.0.0",
+  "ws_port": 8790,
+  "http_port": 8791,
+  "token": "REPLACE_WITH_32_CHAR_MIN_BEARER_TOKEN",
+  "confirmation_token": "REPLACE_WITH_DIFFERENT_32_CHAR_MIN_TOKEN",
+  "stats_interval_s": 1.0,
+  "max_ws_clients": 16,
+  "log_level": "INFO",
+  "tray": true,
+  "advertise_mdns": false,
+  "mdns_service_name": "BandForge Bridge",
+  "allowed_origins": [],
+  "allow_browser_origins": false,
+  "allow_power_commands": true,
+  "url_allow_hosts": [
+    "example.com",
+    "*.example.org",
+    "192.168.1.0/24"
+  ],
+  "scripts": {
+    "example_backup": {
+      "path": "scripts/backup.bat",
+      "interpreter": ["cmd.exe", "/c"],
+      "args": [],
+      "allow_args": false,
+      "timeout_s": 30,
+      "cwd": null,
+      "env": {},
+      "description": "Run a local backup script"
+    },
+    "python_tool": {
+      "path": "tools/analyze.py",
+      "interpreter": ["python"],
+      "args": [],
+      "allow_args": true,
+      "timeout_s": 60,
+      "cwd": null,
+      "env": {},
+      "description": "Run a Python analysis tool"
+    }
+  },
+  "state_dir": null,
+  "apple_tv": {
+    "enabled": true,
+    "default_identifier": null
+  }
+}
