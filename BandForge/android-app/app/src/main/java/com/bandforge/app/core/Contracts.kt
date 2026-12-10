@@ -29,8 +29,8 @@ import com.bandforge.app.model.WebhookConfig
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Shared contract between the Compose UI (ui/**) and the engine layer
- * (data/**, ble/**, compiler/**, google/**, remote/**, notify/**, store/**, service/**).
+ * Shared contract between the Compose UI (the ui package) and the engine layer
+ * (the data, ble, compiler, google, remote, notify, store, and service packages).
  *
  * The UI depends only on [BandForgeRepository]. DefaultBandForgeRepository(context) is the
  * single production implementation. Every flow is a hot StateFlow owned by the repository and

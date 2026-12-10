@@ -6,7 +6,7 @@ package com.bandforge.app.model
  * patcher, and repository exchange.
  *
  * These types used to live in core/Contracts.kt; they now live in their own
- * package so ui/**, ble/**, compiler/**, and data/** depend on plain models
+ * package so the ui, ble, compiler, and data packages depend on plain models
  * and only the [com.bandforge.app.core.BandForgeRepository] interface stays
  * in core. Field names on [BinSpec] come in two spellings: the canonical
  * camelCase names and the legacy UPPER_SNAKE aliases the patcher, validator,
