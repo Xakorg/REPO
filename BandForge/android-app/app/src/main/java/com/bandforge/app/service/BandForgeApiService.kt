@@ -14,7 +14,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.install
 import io.ktor.server.cio.CIO
-import io.ktor.server.content.negotiation.ContentNegotiation
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.cors.routing.CORS
 import io.ktor.server.engine.ApplicationEngine
 import io.ktor.server.engine.embeddedServer
@@ -32,7 +32,7 @@ import kotlinx.serialization.json.Json
 
 /**
  * Foreground service hosting the local HTTP + WebSocket API used by the desktop bridge and any
- * LAN client. Started by [BootReceiver] at boot when enabled, and toggled from the Sync & API tab.
+ * LAN client. Started by [BootReceiver] at boot and toggled from the Sync & API tab.
  */
 class BandForgeApiService : Service() {
 
@@ -98,12 +98,12 @@ class BandForgeApiService : Service() {
                 get("/api/v1/status") {
                     val status = BandForgeApp.from(applicationContext).repository.bandStatus.value
                     val body = "{" +
-                        "\"connected\":${status.connected}," +
-                        "\"authenticated\":${status.authenticated}," +
-                        "\"battery\":${status.batteryPercent}," +
-                        "\"rssi\":${status.rssi}," +
-                        "\"address\":\"${status.address}\"," +
-                        "\"osFlashed\":${status.osFlashed}" +
+                        "\"connected\":" + status.connected + "," +
+                        "\"authenticated\":" + status.authenticated + "," +
+                        "\"battery\":" + status.batteryPercent + "," +
+                        "\"rssi\":" + status.rssi + "," +
+                        "\"address\":\"" + status.address + "\"," +
+                        "\"osFlashed\":" + status.osFlashed +
                         "}"
                     call.respondText(body)
                 }
@@ -135,7 +135,6 @@ class BandForgeApiService : Service() {
     private fun stopApiServer() {
         server?.stop(gracePeriodMillis = 0, timeoutMillis = 0)
         server = null
-        Log.i(TAG, "API server stopped")
     }
 
     private fun createNotificationChannel() {
