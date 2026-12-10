@@ -27,7 +27,9 @@ import com.bandforge.app.service.BandForgeApiService
 import com.bandforge.app.service.BootReceiver
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -79,7 +81,9 @@ class DefaultBandForgeRepository(
         onCommit = { text -> pushTypedDraft(text) }
     )
 
-    private val kHttp = HttpClient(OkHttp) { install(json) }
+    private val kHttp = HttpClient(OkHttp) {
+        install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+    }
     private val discord = DiscordBridge(kHttp)
     private val googleRest = GoogleRestClient(kHttp)
     private val google = GmailAndChatRepository(googleRest, discord)
@@ -1098,6 +1102,7 @@ class DefaultBandForgeRepository(
     override suspend fun respawnSticky(id: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             notes.value.firstOrNull { it.id == id }?.let { stickyNotes.post(it) }
+            Unit
         }
     }
 
@@ -1327,6 +1332,7 @@ class DefaultBandForgeRepository(
             // missing band link must not discard what the user typed.
             ble.pushDraft(sanitized)
                 .onFailure { log("Draft not pushed over BLE: ${it.message}") }
+            Unit
         }
     }
 
@@ -1438,18 +1444,18 @@ class DefaultBandForgeRepository(
                 prefs.saveSettings(BandForgeJson.settingsFromJson(it))
                 restored++
             }
-            BandForgeJson.backupFieldText(json, "notes")?.let {
-                notes.update { BandForgeJson.notesFromJson(it) }
+            BandForgeJson.backupFieldText(json, "notes")?.let { fieldText ->
+                notes.update { BandForgeJson.notesFromJson(fieldText) }
                 prefs.saveNotes(notes.value)
                 restored++
             }
-            BandForgeJson.backupFieldText(json, "outbox")?.let {
-                outbox.update { BandForgeJson.outboxFromJson(it) }
+            BandForgeJson.backupFieldText(json, "outbox")?.let { fieldText ->
+                outbox.update { BandForgeJson.outboxFromJson(fieldText) }
                 prefs.saveOutbox(outbox.value)
                 restored++
             }
-            BandForgeJson.backupFieldText(json, "rules")?.let {
-                rules.update { BandForgeJson.rulesFromJson(it) }
+            BandForgeJson.backupFieldText(json, "rules")?.let { fieldText ->
+                rules.update { BandForgeJson.rulesFromJson(fieldText) }
                 prefs.saveRules(rules.value)
                 restored++
             }

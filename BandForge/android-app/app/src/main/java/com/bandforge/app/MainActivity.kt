@@ -916,6 +916,7 @@ fun AutomateScreen(repository: DefaultBandForgeRepository) {
     var photoPath by remember { mutableStateOf("") }
     val keyboardDevices = remember {
         InputDevice.getDeviceIds()
+            .toList()
             .mapNotNull { id -> InputDevice.getDevice(id) }
             .filter { device -> (device.sources and InputDevice.SOURCE_KEYBOARD) != 0 }
     }

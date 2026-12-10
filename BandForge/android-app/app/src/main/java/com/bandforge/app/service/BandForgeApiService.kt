@@ -44,7 +44,7 @@ class BandForgeApiService : Service() {
         const val EXTRA_KEY = "api_key"
     }
 
-    private var server: EmbeddedServer? = null
+    private var server: EmbeddedServer<*, *>? = null
 
     override fun onCreate() {
         super.onCreate()
