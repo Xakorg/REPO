@@ -11,6 +11,7 @@ import com.google.mlkit.vision.digitalink.DigitalInkRecognizerOptions
 import com.google.mlkit.vision.digitalink.Ink
 import com.google.mlkit.vision.digitalink.recognition.DigitalInkRecognitionModel
 import com.google.mlkit.vision.digitalink.recognition.DigitalInkRecognitionModelIdentifier
+import com.google.mlkit.vision.digitalink.recognition.RecognitionResult
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
@@ -74,7 +75,7 @@ class MlKitHandwritingEngine(context: Context) {
         val client = recognizer ?: DigitalInkRecognition.getClient(options).also { recognizer = it }
         return suspendCancellableCoroutine { continuation ->
             client.recognize(inkBuilder.build())
-                .addOnSuccessListener { result: com.google.mlkit.vision.digitalink.DigitalInkRecognitionResult ->
+                .addOnSuccessListener { result: RecognitionResult ->
                     val text = result.candidates.firstOrNull()?.text.orEmpty()
                     if (continuation.isActive) continuation.resume(Result.success(text))
                 }
@@ -84,8 +85,8 @@ class MlKitHandwritingEngine(context: Context) {
         }
     }
 
+    /** ML Kit's DigitalInkRecognizer API has no close method; drop our reference instead. */
     fun close() {
-        recognizer?.close()
         recognizer = null
     }
 
