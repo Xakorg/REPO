@@ -5,8 +5,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
-import com.bandforge.app.core.BinSpec;
-import com.bandforge.app.core.WatchTokens;
+import com.bandforge.app.model.BinSpec;
+import com.bandforge.app.model.WatchTokens;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;

@@ -1,8 +1,8 @@
 package com.bandforge.app.google
 
 import android.util.Base64
-import com.bandforge.app.core.ChatThread
-import com.bandforge.app.core.MailThread
+import com.bandforge.app.model.ChatThread
+import com.bandforge.app.model.MailThread
 import com.bandforge.app.notify.DiscordBridge
 import java.net.URLEncoder
 import java.time.OffsetDateTime

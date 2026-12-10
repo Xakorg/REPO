@@ -15,10 +15,10 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
-import com.bandforge.app.core.BandStatus
-import com.bandforge.app.core.Gesture
-import com.bandforge.app.core.SamplePoint
-import com.bandforge.app.core.WatchDevice
+import com.bandforge.app.model.BandStatus
+import com.bandforge.app.model.Gesture
+import com.bandforge.app.model.SamplePoint
+import com.bandforge.app.model.WatchDevice
 import java.util.UUID
 import java.util.zip.CRC32
 import javax.crypto.Cipher
@@ -124,7 +124,9 @@ class BleConnectionManager(private val context: Context) {
     fun clearDevice() {
         watch = null
         authKey = null
-        disconnect()
+        // disconnect() is suspend; clearDevice() is not, so run it on the
+        // manager scope instead of calling it from a non-coroutine context.
+        scope.launch { disconnect() }
         _status.value = BandStatus()
     }
 

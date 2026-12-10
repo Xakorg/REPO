@@ -6,7 +6,7 @@ import android.content.Context
 import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
-import com.bandforge.app.core.Note
+import com.bandforge.app.model.Note
 import com.bandforge.app.input.WatchInputSanitizer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay

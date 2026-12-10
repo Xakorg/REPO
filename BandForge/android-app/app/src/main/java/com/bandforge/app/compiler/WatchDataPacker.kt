@@ -1,12 +1,12 @@
 package com.bandforge.app.compiler
 
-import com.bandforge.app.core.CalendarDay
-import com.bandforge.app.core.ChatThread
-import com.bandforge.app.core.MailThread
-import com.bandforge.app.core.MusicTrack
-import com.bandforge.app.core.Note
-import com.bandforge.app.core.TaskItem
-import com.bandforge.app.core.WatchTokens
+import com.bandforge.app.model.CalendarDay
+import com.bandforge.app.model.ChatThread
+import com.bandforge.app.model.MailThread
+import com.bandforge.app.model.MusicTrack
+import com.bandforge.app.model.Note
+import com.bandforge.app.model.TaskItem
+import com.bandforge.app.model.WatchTokens
 import com.bandforge.app.input.WatchInputSanitizer
 import java.time.Instant
 import java.time.LocalDate

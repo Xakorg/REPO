@@ -59,11 +59,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.bandforge.app.core.BandStatus
-import com.bandforge.app.core.FlashPhase
-import com.bandforge.app.core.FlashProgress
-import com.bandforge.app.core.OnboardingState
-import com.bandforge.app.core.BandForgeSettings
+import com.bandforge.app.model.BandStatus
+import com.bandforge.app.model.FlashPhase
+import com.bandforge.app.model.FlashProgress
+import com.bandforge.app.model.OnboardingState
+import com.bandforge.app.model.BandForgeSettings
 import com.bandforge.app.ui.theme.CardBorder
 import com.bandforge.app.ui.theme.CardSurface
 import com.bandforge.app.ui.theme.Crimson

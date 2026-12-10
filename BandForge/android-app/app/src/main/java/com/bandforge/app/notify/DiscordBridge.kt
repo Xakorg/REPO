@@ -1,6 +1,6 @@
 package com.bandforge.app.notify
 
-import com.bandforge.app.core.ChatThread
+import com.bandforge.app.model.ChatThread
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header

@@ -1,6 +1,6 @@
 package com.bandforge.app.ble
 
-import com.bandforge.app.core.WatchDevice
+import com.bandforge.app.model.WatchDevice
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipInputStream

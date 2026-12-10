@@ -1,7 +1,7 @@
 package com.bandforge.app.ble
 
-import com.bandforge.app.core.BinSpec
-import com.bandforge.app.core.WatchTokens
+import com.bandforge.app.model.BinSpec
+import com.bandforge.app.model.WatchTokens
 
 /**
  * Structural validator for the Xiaomi Band 8 Vela container.

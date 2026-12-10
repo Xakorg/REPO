@@ -5,7 +5,7 @@ import android.content.Context
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
-import com.bandforge.app.core.MusicTrack
+import com.bandforge.app.model.MusicTrack
 
 /**
  * Reads the user's on-device music library through MediaStore. Playback happens in

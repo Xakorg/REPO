@@ -16,6 +16,7 @@ import com.bandforge.app.compiler.WatchData
 import com.bandforge.app.compiler.WatchDataPacker
 import com.bandforge.app.core.*
 import com.bandforge.app.google.GmailAndChatRepository
+import com.bandforge.app.model.*
 import com.bandforge.app.google.GoogleRestClient
 import com.bandforge.app.input.MlKitHandwritingEngine
 import com.bandforge.app.input.PhysicalKeyboardRelay

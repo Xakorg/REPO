@@ -1,8 +1,8 @@
 package com.bandforge.app.compiler
 
 import com.bandforge.app.ble.MiBand8Support
-import com.bandforge.app.core.BinSpec
-import com.bandforge.app.core.WatchTokens
+import com.bandforge.app.model.BinSpec
+import com.bandforge.app.model.WatchTokens
 
 /** Raised when sanitized watch data no longer fits in the 10,087-byte JS slot. */
 class SlotCapacityException(message: String) : IllegalArgumentException(message)

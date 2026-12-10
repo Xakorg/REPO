@@ -51,18 +51,18 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.bandforge.app.core.AutomationRule
-import com.bandforge.app.core.Gesture
-import com.bandforge.app.core.InkPoint
-import com.bandforge.app.core.InkStroke
-import com.bandforge.app.core.ItemType
-import com.bandforge.app.core.Note
-import com.bandforge.app.core.RemoteDevice
-import com.bandforge.app.core.RemoteTarget
-import com.bandforge.app.core.RuleAction
-import com.bandforge.app.core.RuleTrigger
-import com.bandforge.app.core.WebhookConfig
-import com.bandforge.app.core.WebhookMethod
+import com.bandforge.app.model.AutomationRule
+import com.bandforge.app.model.Gesture
+import com.bandforge.app.model.InkPoint
+import com.bandforge.app.model.InkStroke
+import com.bandforge.app.model.ItemType
+import com.bandforge.app.model.Note
+import com.bandforge.app.model.RemoteDevice
+import com.bandforge.app.model.RemoteTarget
+import com.bandforge.app.model.RuleAction
+import com.bandforge.app.model.RuleTrigger
+import com.bandforge.app.model.WebhookConfig
+import com.bandforge.app.model.WebhookMethod
 import com.bandforge.app.data.DefaultBandForgeRepository
 import com.bandforge.app.ui.components.AccentPill
 import com.bandforge.app.ui.components.ActionButton
@@ -146,11 +146,12 @@ class MainActivity : ComponentActivity() {
 
     private fun handleLogUri(uri: Uri) {
         lifecycleScopeLaunch {
-            repository.parseWatchLog(uri).onSuccess { devices ->
-                val first = devices.firstOrNull()
-                if (first != null) {
-                    repository.pairWatch(first).onSuccess { repository.completeOnboarding() }
-                }
+            // Sequential suspend calls in the coroutine: no suspend call is
+            // nested inside a non-suspend onSuccess lambda.
+            val first = repository.parseWatchLog(uri).getOrNull()?.firstOrNull()
+                ?: return@lifecycleScopeLaunch
+            if (repository.pairWatch(first).isSuccess) {
+                repository.completeOnboarding()
             }
         }
     }

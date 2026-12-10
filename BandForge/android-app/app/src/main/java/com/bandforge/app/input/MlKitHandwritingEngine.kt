@@ -2,7 +2,7 @@ package com.bandforge.app.input
 
 import android.content.Context
 import android.util.Log
-import com.bandforge.app.core.InkStroke
+import com.bandforge.app.model.InkStroke
 import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.common.model.RemoteModelManager
 import com.google.mlkit.vision.digitalink.DigitalInkRecognition
