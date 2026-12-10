@@ -14,10 +14,10 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.install
 import io.ktor.server.cio.CIO
-import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
-import io.ktor.server.plugins.cors.routing.CORS
 import io.ktor.server.engine.ApplicationEngine
 import io.ktor.server.engine.embeddedServer
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.server.plugins.cors.routing.CORS
 import io.ktor.server.request.receiveText
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
@@ -26,8 +26,6 @@ import io.ktor.server.routing.routing
 import io.ktor.server.websocket.WebSockets
 import io.ktor.server.websocket.webSocket
 import io.ktor.serialization.kotlinx.json.json
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 
 /**
@@ -84,7 +82,7 @@ class BandForgeApiService : Service() {
 
     private fun startApiServer(port: Int, key: String) {
         if (server != null) return
-        server = embeddedServer(CIO, port = port) {
+        val engine = embeddedServer(CIO, port = port) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true; isLenient = true }) }
             install(CORS) {
                 allowHost("localhost")
@@ -126,10 +124,10 @@ class BandForgeApiService : Service() {
                     }
                 }
             }
-        }.also { engine ->
-            engine.start()
-            Log.i(TAG, "API server started on port $port")
         }
+        engine.start()
+        server = engine
+        Log.i(TAG, "API server started on port $port")
     }
 
     private fun stopApiServer() {
