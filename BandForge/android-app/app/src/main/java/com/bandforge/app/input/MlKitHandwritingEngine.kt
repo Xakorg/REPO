@@ -14,14 +14,7 @@ import com.google.mlkit.vision.digitalink.recognition.DigitalInkRecognitionModel
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
-/**
- * Offline Google ML Kit Digital Ink recogniser (en-US).
- *
- * The watch exposes a 4x4 tap grid, so its "scribble" arrives as a sequence of cell centres.
- * The UI smooths those cells into a polyline, and this engine feeds the resulting strokes to
- * ML Kit. The model is downloaded once and then works with no network, which matters because
- * the companion is often used while the phone is the only connected device.
- */
+/** Offline Google ML Kit Digital Ink recogniser (en-US). */
 class MlKitHandwritingEngine(context: Context) {
 
     private val appContext = context.applicationContext
@@ -48,10 +41,7 @@ class MlKitHandwritingEngine(context: Context) {
                         if (continuation.isActive) continuation.resume(Result.success(Unit))
                         return@addOnSuccessListener
                     }
-                    manager.download(
-                        recognitionModel,
-                        DownloadConditions.Builder().build()
-                    )
+                    manager.download(recognitionModel, DownloadConditions.Builder().build())
                         .addOnSuccessListener {
                             if (continuation.isActive) continuation.resume(Result.success(Unit))
                         }
@@ -80,12 +70,11 @@ class MlKitHandwritingEngine(context: Context) {
             }
             inkBuilder.addStroke(strokeBuilder.build())
         }
-        val ink = inkBuilder.build()
         val options = DigitalInkRecognizerOptions.builder(recognitionModel).build()
         val client = recognizer ?: DigitalInkRecognition.getClient(options).also { recognizer = it }
         return suspendCancellableCoroutine { continuation ->
-            client.recognize(ink)
-                .addOnSuccessListener { result ->
+            client.recognize(inkBuilder.build())
+                .addOnSuccessListener { result: com.google.mlkit.vision.digitalink.DigitalInkRecognitionResult ->
                     val text = result.candidates.firstOrNull()?.text.orEmpty()
                     if (continuation.isActive) continuation.resume(Result.success(text))
                 }
