@@ -10,11 +10,12 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.bandforge.app.BandForgeApp
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.install
 import io.ktor.server.cio.CIO
 import io.ktor.server.content.negotiation.ContentNegotiation
-import io.ktor.server.cors.CORS
+import io.ktor.server.plugins.cors.routing.CORS
 import io.ktor.server.engine.ApplicationEngine
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.request.receiveText
@@ -85,7 +86,12 @@ class BandForgeApiService : Service() {
         if (server != null) return
         server = embeddedServer(CIO, port = port) {
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true; isLenient = true }) }
-            install(CORS) { anyHost() }
+            install(CORS) {
+                allowHost("localhost")
+                allowHost("127.0.0.1")
+                allowHeader(HttpHeaders.Authorization)
+                allowHeader(HttpHeaders.ContentType)
+            }
             install(WebSockets)
             routing {
                 get("/health") { call.respondText("OK") }
@@ -127,7 +133,7 @@ class BandForgeApiService : Service() {
     }
 
     private fun stopApiServer() {
-        server?.stop(0, 0, null)
+        server?.stop(gracePeriodMillis = 0, timeoutMillis = 0)
         server = null
         Log.i(TAG, "API server stopped")
     }

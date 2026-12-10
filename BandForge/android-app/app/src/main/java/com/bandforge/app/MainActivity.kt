@@ -1,7 +1,7 @@
 package com.bandforge.app
 
 import android.content.Intent
-import android.hardware.input.InputDevice
+import android.view.InputDevice
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity

@@ -35,7 +35,7 @@ class BootReceiver : BroadcastReceiver() {
                 if (key.isNotBlank()) {
                     Log.i(TAG, "Restarting API server on boot (port=$port)")
                     val serviceIntent = Intent(context, BandForgeApiService::class.java).apply {
-                        action = BandForgeApiService.ACTION_START
+                        this.action = BandForgeApiService.ACTION_START
                         putExtra(BandForgeApiService.EXTRA_PORT, port)
                         putExtra(BandForgeApiService.EXTRA_KEY, key)
                     }
