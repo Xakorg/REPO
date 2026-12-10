@@ -14,7 +14,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.install
 import io.ktor.server.cio.CIO
-import io.ktor.server.engine.ApplicationEngine
+import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.cors.routing.CORS
@@ -44,7 +44,7 @@ class BandForgeApiService : Service() {
         const val EXTRA_KEY = "api_key"
     }
 
-    private var server: ApplicationEngine? = null
+    private var server: EmbeddedServer? = null
 
     override fun onCreate() {
         super.onCreate()

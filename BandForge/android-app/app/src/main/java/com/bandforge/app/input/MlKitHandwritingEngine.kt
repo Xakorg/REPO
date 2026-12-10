@@ -46,11 +46,11 @@ class MlKitHandwritingEngine(context: Context) {
                         .addOnSuccessListener {
                             if (continuation.isActive) continuation.resume(Result.success(Unit))
                         }
-                        .addOnFailureListener { error ->
+                        .addOnFailureListener { error: Exception ->
                             if (continuation.isActive) continuation.resume(Result.failure(error))
                         }
                 }
-                .addOnFailureListener { error ->
+                .addOnFailureListener { error: Exception ->
                     if (continuation.isActive) continuation.resume(Result.failure(error))
                 }
         }
@@ -79,7 +79,7 @@ class MlKitHandwritingEngine(context: Context) {
                     val text = result.candidates.firstOrNull()?.text.orEmpty()
                     if (continuation.isActive) continuation.resume(Result.success(text))
                 }
-                .addOnFailureListener { error ->
+                .addOnFailureListener { error: Exception ->
                     if (continuation.isActive) continuation.resume(Result.failure(error))
                 }
         }
