@@ -57,6 +57,13 @@ class MiFitnessLogParser {
             }
         }
         if (devices.isEmpty()) {
+            // Pasted xiaomi-cloud-tokens-extractor output uses explicit
+            // TOKEN:/MAC: labels that may sit further apart than the window above.
+            for (device in parseTokenExtractor(text)) {
+                devices.putIfAbsent(device.macAddress, device)
+            }
+        }
+        if (devices.isEmpty()) {
             throw IllegalArgumentException(
                 "No paired band with a 16-byte auth key found in ${fileName.ifBlank { "the selected file" }}"
             )
@@ -64,9 +71,42 @@ class MiFitnessLogParser {
         return devices.values.toList()
     }
 
+    /**
+     * Parses pasted `xiaomi-cloud-tokens-extractor` output:
+     * `TOKEN:\s*([0-9a-fA-F]{32})` and `MAC:\s*([0-9a-fA-F:]{17})`.
+     * Each MAC is paired with the nearest token in the surrounding text; a
+     * lone token is applied to every bare MAC.
+     */
+    fun parseTokenExtractor(text: String): List<WatchDevice> {
+        val tokens = TOKEN_REGEX.findAll(text)
+            .mapNotNull { normalizeAuthKey(it.groupValues[1]) }
+            .toList()
+        if (tokens.isEmpty()) return emptyList()
+        val devices = LinkedHashMap<String, WatchDevice>()
+        val macMatches = MAC_LABEL_REGEX.findAll(text).toList()
+        for (match in macMatches) {
+            val mac = normalizeMac(match.groupValues[1]) ?: continue
+            val start = (match.range.first - WINDOW).coerceAtLeast(0)
+            val end = (match.range.last + WINDOW).coerceAtMost(text.length)
+            val window = text.substring(start, end)
+            val key = TOKEN_REGEX.find(window)?.groupValues?.get(1)?.let(::normalizeAuthKey)
+                ?: tokens.singleOrNull()
+                ?: continue
+            if (!devices.containsKey(mac)) {
+                devices[mac] = WatchDevice(name = "Mi Band 8", macAddress = mac, authKeyHex = key)
+            }
+        }
+        return devices.values.toList()
+    }
+
+    /** Live validation for a directly typed 32-hex-character auth key. */
+    fun isValidAuthKey(raw: String): Boolean = normalizeAuthKey(raw) != null
+
     /** Accepts 32 hex characters with optional ':', '-', ' ' separators. */
     fun normalizeAuthKey(raw: String): String? {
-        val cleaned = raw.trim().replace(":", "").replace("-", "").replace(" ", "")
+        var cleaned = raw.trim()
+        if (cleaned.startsWith("0x") || cleaned.startsWith("0X")) cleaned = cleaned.substring(2)
+        cleaned = cleaned.replace(":", "").replace("-", "").replace(" ", "")
         if (cleaned.length != 32) return null
         if (!cleaned.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) return null
         if (cleaned.all { it == '0' }) return null
@@ -152,6 +192,8 @@ class MiFitnessLogParser {
         private val KEY_REGEX = Regex(
             "(?i)\\\"?\\s*(?:auth[_-]?key|authkey|beacon[_-]?key|token|key)\\s*\\\"?\\s*[:=]\\s*\\\"?((?:[0-9a-f]{2}[ :\\-]?){16})(?![0-9a-fA-F])"
         )
+        private val TOKEN_REGEX = Regex("(?i)\\bTOKEN:\\s*([0-9a-fA-F]{32})\\b")
+        private val MAC_LABEL_REGEX = Regex("(?i)\\bMAC:\\s*([0-9a-fA-F:]{17})\\b")
         private val NAME_REGEX = Regex(
             "(?i)\"(?:deviceName|device_name|name|model|alias)\"\\s*:\\s*\"([^\"]{2,40})\""
         )

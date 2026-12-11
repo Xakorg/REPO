@@ -1,8 +1,10 @@
 package com.bandforge.app.ui.components
 
+import com.bandforge.app.ui.theme.Obsidian
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +19,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BluetoothConnected
@@ -37,24 +41,30 @@ import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -75,7 +85,7 @@ import com.bandforge.app.ui.theme.TextPrimary
 import com.bandforge.app.ui.theme.TextSecondary
 import kotlin.math.min
 
-/** Base surface used by every tab: 16dp radius, 1dp emerald-tinted border. */
+/** Base surface used by every tab: 18dp radius, 1dp emerald-tinted border, 16dp margins. */
 @Composable
 fun BandForgeCard(
     modifier: Modifier = Modifier,
@@ -85,8 +95,8 @@ fun BandForgeCard(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        shape = RoundedCornerShape(16.dp),
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(18.dp),
         color = CardSurface,
         border = BorderStroke(1.dp, CardBorder)
     ) {
@@ -703,4 +713,254 @@ fun ShortcutsRow(
             modifier = Modifier.weight(1f)
         )
     }
+}
+
+/* ============================================================ v1.1 design kit */
+
+/** Glowing emerald BandForge emblem used by onboarding and the device hub. */
+@Composable
+fun GlowEmblem(modifier: Modifier = Modifier, diameter: Dp = 104.dp) {
+    Box(modifier = modifier.size(diameter), contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.matchParentSize()) {
+            val radius = size.minDimension / 2f
+            drawCircle(color = Emerald.copy(alpha = 0.10f), radius = radius)
+            drawCircle(
+                color = Emerald.copy(alpha = 0.38f),
+                radius = radius * 0.82f,
+                style = Stroke(width = 2f)
+            )
+            drawCircle(
+                color = Mint.copy(alpha = 0.60f),
+                radius = radius * 0.64f,
+                style = Stroke(width = 1.5f)
+            )
+            drawCircle(color = Emerald.copy(alpha = 0.16f), radius = radius * 0.46f)
+        }
+        Text(
+            text = "BF",
+            style = MaterialTheme.typography.headlineLarge,
+            color = Mint,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+/** Section title with an optional back affordance and trailing slot. */
+@Composable
+fun ScreenHeader(
+    title: String,
+    subtitle: String? = null,
+    onBack: (() -> Unit)? = null,
+    trailing: @Composable (() -> Unit)? = null
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (onBack != null) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = Mint
+                )
+            }
+            Spacer(modifier = Modifier.width(4.dp))
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineSmall,
+                color = TextPrimary
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+            }
+        }
+        if (trailing != null) {
+            Spacer(modifier = Modifier.width(8.dp))
+            trailing()
+        }
+    }
+}
+
+/** Large tappable hardware action used by the 2x2 Home grid. */
+@Composable
+fun ActionTile(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    accent: Color = Mint,
+    active: Boolean = false,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        color = if (active) accent.copy(alpha = 0.14f) else DimSurface,
+        border = BorderStroke(1.dp, if (active) accent.copy(alpha = 0.65f) else CardBorder)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Icon(imageVector = icon, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(text = title, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/** Label + description + switch, aligned like a settings row. */
+@Composable
+fun ToggleRow(
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    accent: Color = Emerald
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = androidx.compose.material3.SwitchDefaults.colors(
+                checkedThumbColor = Obsidian,
+                checkedTrackColor = accent,
+                uncheckedThumbColor = TextSecondary,
+                uncheckedTrackColor = DimSurface
+            )
+        )
+    }
+}
+
+/** Compact selectable pill used for segmented filters. */
+@Composable
+fun FilterPill(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    accent: Color = Emerald
+) {
+    Surface(
+        modifier = modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(50),
+        color = if (selected) accent.copy(alpha = 0.18f) else DimSurface,
+        border = BorderStroke(1.dp, if (selected) accent.copy(alpha = 0.7f) else CardBorder)
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) accent else TextSecondary,
+            maxLines = 1
+        )
+    }
+}
+
+/** Dashed "+ Add Another Watch" affordance. */
+@Composable
+fun DashedAddCard(text: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .drawBehind {
+                drawRoundRect(
+                    color = CardBorder,
+                    cornerRadius = CornerRadius(18.dp.toPx()),
+                    style = Stroke(
+                        width = 2f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(16f, 12f), 0f)
+                    )
+                )
+            }
+            .clickable(onClick = onClick)
+            .padding(vertical = 24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(imageVector = Icons.Filled.Add, contentDescription = null, tint = Mint)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = text,
+                style = MaterialTheme.typography.titleSmall,
+                color = Mint
+            )
+        }
+    }
+}
+
+/** Connected / disconnected capsule with a live dot. */
+@Composable
+fun StatusPill(connected: Boolean, text: String) {
+    val accent = if (connected) Mint else Crimson
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = accent.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .background(accent, CircleShape)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                color = accent
+            )
+        }
+    }
+}
+
+/** Centred onboarding headline. */
+@Composable
+fun CenteredHeadline(title: String, subtitle: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.headlineLarge,
+        color = TextPrimary,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth()
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+    Text(
+        text = subtitle,
+        style = MaterialTheme.typography.bodyLarge,
+        color = TextSecondary,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth()
+    )
 }

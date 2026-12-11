@@ -377,6 +377,53 @@ scenario('exit from home', () => {
   ok(w.exits === 1, 'exit_game calls ' + w.exits);
 });
 
+/* ------------------------------------------------------------------ */
+/* BFQ1 container layout: the 638,121-byte legacy prefix stays
+ * byte-identical and the self-describing Quran section rides after it.   */
+
+scenario('BFQ1 section layout', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const FMT = require('./bfformat.js');
+  const baseBin = path.join(__dirname, '..', 'base.bin');
+  const bfq1Bin = path.join(__dirname, '..', 'bandforge_os.bin');
+
+  if (!fs.existsSync(bfq1Bin)) {
+    ok(false, 'BFQ1: bandforge_os.bin missing');
+    return;
+  }
+
+  const base = fs.readFileSync(baseBin);
+  const bfq1 = fs.readFileSync(bfq1Bin);
+
+  ok(base.length === FMT.BASE_SIZE, 'BFQ1 base is ' + base.length + ' bytes');
+  ok(bfq1.length >= FMT.BASE_SIZE, 'BFQ1 container is ' + bfq1.length + ' bytes');
+  ok(bfq1.length < 1500000, 'BFQ1 total ' + bfq1.length + ' B exceeds the 1.5MB partition ceiling');
+
+  /* the first 638,121 bytes are the audited legacy container: the JS slot and
+   * declared art payloads may differ from stock, but every other byte -- in
+   * particular the stock resource list at 0x2F6BD -- must be identical. */
+  const prefixChecks = FMT.checkPrefix(bfq1);
+  for (const c of prefixChecks) ok(c.ok, 'BFQ1 prefix: ' + c.msg);
+
+  const tokens = FMT.tokenReport(bfq1);
+  ok(tokens.count === 7, 'BFQ1: found ' + tokens.count + ' BANDFORGE tokens, expected 7');
+  ok(tokens.markers.length === 7, 'BFQ1: ' + tokens.markers.length + '/7 tokens carry the [] marker');
+
+  const parsed = FMT.parseSection(bfq1);
+  for (const e of parsed.errors) ok(false, 'BFQ1 section: ' + e);
+  ok(parsed.ok, 'BFQ1 section parses cleanly');
+  if (parsed.summary) {
+    ok(parsed.summary.surahs === 114, 'BFQ1: ' + parsed.summary.surahs + ' surahs');
+    ok(parsed.summary.ayahs === 6236, 'BFQ1: ' + parsed.summary.ayahs + ' ayahs');
+    ok(parsed.summary.juz === 30, 'BFQ1: ' + parsed.summary.juz + ' juz');
+    ok(parsed.summary.glyphsUsed >= 100, 'BFQ1 atlas covers ' + parsed.summary.glyphsUsed + ' glyph ids used by the corpus');
+    ok(parsed.summary.lookupEntries >= 200, 'BFQ1 lookup table has ' + parsed.summary.lookupEntries + ' entries');
+    ok(parsed.sections && parsed.sections.atlasRaw.length === 23430, 'BFQ1 atlas is 23,430 bytes');
+    ok(parsed.sections && parsed.sections.arabic.length === 721236, 'BFQ1 Arabic corpus is 721,236 ids');
+  }
+});
+
 console.log('\n' + pass + ' checks passed, ' + fails.length + ' failed');
 if (fails.length) {
   fails.forEach((f) => console.log(' - ' + f));

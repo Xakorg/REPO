@@ -32,7 +32,7 @@ function die(msg) {
 
 function audit(file, label) {
   const b = fs.readFileSync(file);
-  if (b.length !== SIZE) die((label || file) + ': size ' + b.length);
+  if (b.length < SIZE) die((label || file) + ': size ' + b.length);
   if (b.readUInt32LE(0) !== MAGIC) die((label || file) + ': magic');
   if (b.slice(TRAILER, TRAILER + 3).toString('hex') !== '441e00') die((label || file) + ': trailer');
   const js = b.slice(JS_OFF, JS_OFF + SLOT);
@@ -45,8 +45,9 @@ function audit(file, label) {
   while (pad > 0 && s.charCodeAt(pad - 1) === 32) pad--;
   const text = s.slice(0, pad);
   const tokens = (text.match(/BANDFORGE_[A-Z]+_JSON/g) || []).length;
+  const kind = b.length === SIZE ? 'legacy ' : 'BFQ1   ';
   console.log('OK   ' + (label || file) + '  ' + b.length + ' B  magic 0x' + b.readUInt32LE(0).toString(16).toUpperCase() +
-    '  trailer ' + b.slice(TRAILER, TRAILER + 3).toString('hex') + '  JS ' + pad + ' B  tokens ' + tokens);
+    '  trailer ' + b.slice(TRAILER, TRAILER + 3).toString('hex') + '  JS ' + pad + ' B  tokens ' + tokens + '  ' + kind.trim());
   return b;
 }
 
@@ -125,13 +126,18 @@ function main() {
     path.join(ROOT, 'standalone-bins', 'salah-dublin', 'out', 'salah_dublin_strict.bin'),
     'salah_dublin strict'
   );
+  /* BandForge Islam standalone: legacy base + BFQ1 Quran section appended.
+   * Built by its own build.js because it carries the appended section. */
+  const islamBuild = path.join(ROOT, 'standalone-bins', 'bandforge-islam', 'build.js');
+  if (fs.existsSync(islamBuild)) require(islamBuild).main();
   const bins = [
     ['watch-os/bandforge_os.bin', 'BDFOS'],
     ['watch-os/bandforge_os_strict.bin', 'BDFOS strict'],
     ['standalone-bins/clicker20/out/clicker20.bin', 'clicker20'],
     ['standalone-bins/clicker20/out/clicker20_strict.bin', 'clicker20 strict'],
     ['standalone-bins/salah-dublin/out/salah_dublin.bin', 'salah_dublin'],
-    ['standalone-bins/salah-dublin/out/salah_dublin_strict.bin', 'salah_dublin strict']
+    ['standalone-bins/salah-dublin/out/salah_dublin_strict.bin', 'salah_dublin strict'],
+    ['standalone-bins/bandforge-islam/out/bandforge_islam.bin', 'bandforge_islam']
   ];
   console.log('');
   for (const [p, label] of bins) audit(path.join(ROOT, p), label);

@@ -16,8 +16,12 @@ class SlotCapacityException(message: String) : IllegalArgumentException(message)
  *
  * [patch] replaces only the `[]` payload after each marker, never the marker itself, never the
  * Base85/LZSS eval region that precedes the slot, and never a byte outside
- * 0x2CF56..0x2F6BD. The remainder of the slot is padded with 0x20. The result is asserted to be
- * exactly 638,121 bytes with magic 0x1234A55A and trailer 44 1E 00.
+ * 0x2CF56..0x2F6BD. The remainder of the slot is padded with 0x20. Both layouts keep their
+ * exact size: a legacy bundle stays exactly 638,121 bytes, and a BFOS container keeps its
+ * 638,121-byte base prefix plus the appended BFQ1 section byte-for-byte (the patcher copies
+ * the whole base and writes only the JS slot, so the appended section is preserved). The
+ * result is asserted identical to the base outside the slot, with magic 0x1234A55A and
+ * trailer 44 1E 00 intact.
  *
  * The function is pure (no Android APIs), so it is exercised by a plain JVM unit test.
  */
@@ -114,8 +118,11 @@ object BinSlotPatcher {
     }
 
     private fun verify(base: ByteArray, patched: ByteArray) {
-        if (patched.size != BinSpec.SIZE) {
-            throw IllegalStateException("Patched container changed size to ${patched.size}")
+        if (patched.size != base.size) {
+            throw IllegalStateException("Patched container changed size from ${base.size} to ${patched.size}")
+        }
+        if (patched.size > BASE_SIZE_LIMIT) {
+            throw IllegalStateException("Patched container exceeds the partition ceiling")
         }
         for (index in base.indices) {
             val insideSlot = index in BinSpec.JS_OFFSET until BinSpec.JS_END
@@ -135,6 +142,8 @@ object BinSlotPatcher {
             }
         }
     }
+
+    private const val BASE_SIZE_LIMIT: Int = MiBand8Support.BFQ_PARTITION_CEILING
 
     private fun usedBytes(bytes: ByteArray): Int {
         var last = -1

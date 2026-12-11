@@ -42,9 +42,18 @@ function check(ok, msg) {
 }
 
 const base = fs.readFileSync(BIN);
-check(base.length === 638121, 'size ' + base.length);
+check(base.length === 638121 || base.length > 638121, 'size ' + base.length);
 check(base.readUInt32LE(0) === 0x1234A55A, 'magic');
 check(base.slice(TRAILER, TRAILER + 3).toString('hex') === '441e00', 'trailer marker');
+
+/* BFQ1 container: the JS slot lives in the first 638,121 bytes; the Quran
+ * section appended after them must not disturb the patcher contract. */
+if (base.length > 638121) {
+  const FMT = require('./bfformat.js');
+  const parsed = FMT.parseSection(base);
+  for (const e of parsed.errors) check(false, 'BFQ1: ' + e);
+  check(parsed.ok, 'BFQ1 section valid');
+}
 
 let text = base.slice(JS_OFF, JS_END).toString('latin1').replace(/ +$/, '');
 const loaderAt = text.indexOf('function L(');

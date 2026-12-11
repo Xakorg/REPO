@@ -90,11 +90,17 @@ function audit(file, strictAscii, requireFullTrailer) {
     return;
   }
   const b = fs.readFileSync(file);
-  check(b.length === SIZE, 'size ' + b.length);
+  check(b.length === SIZE || b.length > SIZE, 'size ' + b.length);
   check(b.readUInt32LE(0) === MAGIC, 'magic 0x' + b.readUInt32LE(0).toString(16));
   check(b.slice(TRAILER, TRAILER + 3).toString('hex') === '441e00', 'trailer marker');
 
   const js = auditJs(b, strictAscii);
+
+  /* BFQ1 container: first 638,121 bytes are the legacy base, then a section */
+  const isBfq1 = b.length > SIZE;
+  if (isBfq1) {
+    check(b.length < 1500000, 'BFQ1 total ' + b.length + ' B exceeds the 1.5MB partition ceiling');
+  }
 
   let trailerDiff = 0;
   let artDiff = 0;
@@ -117,6 +123,17 @@ function audit(file, strictAscii, requireFullTrailer) {
   check(otherDiff === 0, otherDiff + ' trailer byte(s) outside declared pixel payloads differ from stock');
   if (requireFullTrailer) {
     check(trailerDiff === 0, trailerDiff + ' trailer byte(s) differ from stock (strict build)');
+  }
+
+  if (isBfq1) {
+    const FMT = require('./bfformat.js');
+    const parsed = FMT.parseSection(b);
+    for (const e of parsed.errors) check(false, 'BFQ1: ' + e);
+    check(parsed.ok, 'BFQ1 section valid');
+    if (parsed.summary) {
+      check(parsed.summary.surahs === 114, 'BFQ1 surahs ' + parsed.summary.surahs);
+      check(parsed.summary.ayahs === 6236, 'BFQ1 ayahs ' + parsed.summary.ayahs);
+    }
   }
 
   const sha = crypto.createHash('sha256').update(b).digest('hex');

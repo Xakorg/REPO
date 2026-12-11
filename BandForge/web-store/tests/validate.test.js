@@ -54,7 +54,7 @@ test('accepts a synthetic 638121-byte bundle with magic, trailer, and seven toke
   assert.equal(result.size, 638121);
   assert.equal(result.magic, 0x1234a55a);
   assert.deepEqual([...result.tokens].sort(), [...JSON_TOKENS].sort());
-  assert.equal(result.checks.length, 7);
+  assert.equal(result.checks.length, 8);
   for (const entry of result.checks) assert.equal(entry.ok, true, entry.id + ': ' + entry.detail);
 });
 

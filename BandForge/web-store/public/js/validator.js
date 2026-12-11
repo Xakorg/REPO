@@ -27,6 +27,20 @@ export const JSON_TOKENS = Object.freeze(['GMAIL', 'CHAT', 'TASKS', 'NOTES', 'CA
 const TOKEN_RE = /BANDFORGE_([A-Z0-9_]+)_JSON/g;
 const TOKEN_ARRAY_RE = /^(?:\*\/)?[ ]*\[[ ]*\]/;
 
+/** Check that no NUL byte (0x00) exists in the JS slot range 0x2CF56..0x2F6BD. */
+export function checkNoNul(bytes) {
+  const slot = bytes.subarray(0x2cf56, 0x2f6bd);
+  const bad = slot.findIndex((b) => b === 0);
+  return check(
+    'js-no-nul',
+    'Zero NUL bytes in 0x2CF56..0x2F6BD',
+    bad === -1,
+    bad === -1
+      ? 'no zero bytes in JS slot'
+      : 'found zero byte 0x00 at slot offset ' + bad + ' (0x' + bad.toString(16).padStart(4, '0') + ')'
+  );
+}
+
 /** Convert any ArrayBuffer / typed-array view into a Uint8Array. */
 export function toBytes(input) {
   if (input instanceof Uint8Array) return input;
@@ -186,6 +200,18 @@ export function validateBin(input, options = {}) {
   const slotResult = validateJsSlot(slot, options.jsLimit ?? JS_SLOT_BYTES);
 
   checks.push(...slotResult.checks);
+  if (bytes.length >= JS_SLOT_END) {
+    checks.push(checkNoNul(bytes));
+  } else {
+    checks.push(
+      check(
+        'js-no-nul',
+        'Zero NUL bytes in 0x2CF56..0x2F6BD',
+        false,
+        'file ends before 0x2F6BD'
+      )
+    );
+  }
 
   return {
     ok: checks.every((entry) => entry.ok),

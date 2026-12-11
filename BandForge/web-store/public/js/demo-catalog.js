@@ -11,10 +11,10 @@ const stamp = (iso) => Date.parse(iso);
 export const DEMO_ITEMS = Object.freeze([
   {
     id: 'bdfos-1-0',
-    title: 'BDFOS 1.0',
+    title: 'BandForge OS 1.0',
     type: 'app',
     description:
-      'The full eight-applet suite: Gmail, Chat, Tasks, Notes, Calendar, BDF Music, Universal Remote and Games Arcade in one 638,121-byte bundle.',
+      'The full eight-applet suite: BandForge Mail, BandForge Chat, BandForge Tasks, BandForge Notes, BandForge Calendar, BandForge Music, BandForge Remote and BandForge Games in one 638,121-byte bundle.',
     version: '1.0.0',
     authorName: 'BandForge Labs',
     downloads: 0,

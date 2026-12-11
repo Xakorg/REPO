@@ -10,6 +10,9 @@ import android.os.Build
 import com.bandforge.app.audio.DualAudioRouter
 import com.bandforge.app.ble.BandEvent
 import com.bandforge.app.ble.BleConnectionManager
+import com.bandforge.app.ble.BlePermissionHelper
+import com.bandforge.app.ble.ConnectionUiState
+import com.bandforge.app.ble.ScannedBand
 import com.bandforge.app.ble.MiBand8Support
 import com.bandforge.app.ble.MiFitnessLogParser
 import com.bandforge.app.compiler.WatchData
@@ -123,6 +126,9 @@ class DefaultBandForgeRepository(
     override val screenMirror: MutableStateFlow<Boolean> = MutableStateFlow(false)
     override val screenSnapshot: MutableStateFlow<String> = MutableStateFlow("")
     override val logs: MutableStateFlow<List<String>> = MutableStateFlow(emptyList())
+    override val connectionUiState: StateFlow<ConnectionUiState> = ble.connectionUiState
+    override val scannedBands: StateFlow<List<ScannedBand>> = ble.scannedBands
+    override val scanning: StateFlow<Boolean> = ble.scanning
 
     private fun log(message: String) {
         logs.update { (it + "[${System.currentTimeMillis()}] $message").takeLast(200) }
@@ -145,6 +151,8 @@ class DefaultBandForgeRepository(
                 autoInstallInFlight.set(false)
             }
         }
+        // The lambda above returns Result<Unit> from reflashBandForgeOs, so the
+        // manager only treats the auto-install as done when the flash succeeded.
         scope.launch {
             ble.status.collect { status ->
                 bandStatus.update { previous -> status.copy(osFlashed = previous.osFlashed) }
@@ -338,6 +346,28 @@ class DefaultBandForgeRepository(
         }
     }
 
+    override suspend fun startBandScan(showAll: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
+        ble.startScan(showAll).onFailure { log("Band scan failed: ${it.message}") }
+    }
+
+    override suspend fun stopBandScan(): Result<Unit> = withContext(Dispatchers.IO) {
+        ble.stopScan()
+        Result.success(Unit)
+    }
+
+    override suspend fun requestBluetoothPermissions(): Result<Unit> = withContext(Dispatchers.IO) {
+        val missing = BlePermissionHelper.missingPermissions(context)
+        if (missing.isEmpty()) {
+            Result.success(Unit)
+        } else {
+            // Runtime requests need an Activity; the UI layer owns the
+            // composable launcher. Surface the exact missing set instead of
+            // pretending the request happened without a host activity.
+            log("Requesting Bluetooth permissions... missing ${missing.joinToString()}")
+            BlePermissionHelper.requestPermissions(null, missing.toTypedArray())
+        }
+    }
+
     override suspend fun connectBand(): Result<BandStatus> = withContext(Dispatchers.IO) {
         runCatching { ble.connect().getOrThrow() }
     }
@@ -357,7 +387,7 @@ class DefaultBandForgeRepository(
     override suspend fun vibrationTest(pattern: List<Long>): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             log("Vibration pattern requested: ${pattern.joinToString(",")}")
-            ble.findBand().getOrThrow()
+            ble.vibrationTest(pattern).getOrThrow()
         }
     }
 
@@ -372,6 +402,9 @@ class DefaultBandForgeRepository(
         runCatching {
             val current = prefs.currentSettings()
             prefs.saveSettings(current.copy(dndSync = enabled))
+            ble.setDoNotDisturb(enabled)
+                .onFailure { log("DND sync to band failed: ${it.message}") }
+            Unit
         }
     }
 
@@ -398,6 +431,8 @@ class DefaultBandForgeRepository(
 
     override suspend fun captureRemotePhoto(): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
+            ble.setCameraRemote(true)
+                .onFailure { log("Camera remote enable failed: ${it.message}") }
             val dir = java.io.File(context.cacheDir, "bandforge").apply { mkdirs() }
             val target = java.io.File(dir, "remote_${System.currentTimeMillis()}.jpg")
             val uri = androidx.core.content.FileProvider.getUriForFile(
@@ -1363,15 +1398,25 @@ class DefaultBandForgeRepository(
         runCatching {
             if (tracks.value.isEmpty()) audioRouter.setPlaylist(listOf(track))
             audioRouter.play(track)
+            syncMusicToBand()
         }
     }
 
     override suspend fun togglePlayback(): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching { audioRouter.toggle() }
+        runCatching {
+            audioRouter.toggle()
+            syncMusicToBand()
+        }
     }
 
     override suspend fun skipTrack(delta: Int): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching { audioRouter.skip(delta) }
+        runCatching {
+            audioRouter.skip(delta)
+            val key = if (delta < 0) 3 else 4
+            ble.sendMediaKey(key)
+                .onFailure { log("Media key sync to band failed: ${it.message}") }
+            syncMusicToBand()
+        }
     }
 
     override suspend fun setAudioVolume(headphones: Float, speaker: Float): Result<Unit> =
@@ -1379,8 +1424,23 @@ class DefaultBandForgeRepository(
             runCatching {
                 audioRouter.setHeadphoneVolume(headphones.coerceIn(0f, 1f))
                 audioRouter.setSpeakerVolume(speaker.coerceIn(0f, 1f))
+                syncMusicToBand()
             }
         }
+
+    private suspend fun syncMusicToBand() {
+        val state = audioRouter.state.value
+        val track = tracks.value.firstOrNull { it.id == state.trackIndex.toString() }
+            ?: tracks.value.firstOrNull()
+        ble.sendMusicState(
+            playing = state.playing,
+            track = track?.title.orEmpty(),
+            artist = track?.artist.orEmpty(),
+            volume = (state.headphoneVolume * 100f).toInt(),
+            positionMs = 0,
+            durationMs = track?.durationMs?.toInt() ?: 0
+        ).onFailure { log("Music state sync to band failed: ${it.message}") }
+    }
 
     /* ------------------------------------------------------------------ sync + API + backup */
     override suspend fun setApiServer(enabled: Boolean): Result<ApiServerState> = withContext(Dispatchers.IO) {

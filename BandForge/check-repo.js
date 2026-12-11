@@ -212,7 +212,8 @@ for (const b of ['watch-os/bandforge_os.bin', 'standalone-bins/clicker20/out/cli
   const buf = fs.readFileSync(p);
   const magic = buf.readUInt32LE(0);
   const tr = [...buf.subarray(0x2F6BD, 0x2F6C0)].join(',');
-  if (buf.length === 638121 && magic === 0x1234A55A && tr === '68,30,0') pass(b + ' 638121 B / magic / trailer');
+  const bfq1 = buf.length > 638121 && buf.subarray(638121, 638125).toString('latin1') === 'BFQ1';
+  if (magic === 0x1234A55A && tr === '68,30,0' && (buf.length === 638121 || bfq1)) pass(b + ' ' + buf.length + ' B / magic / trailer' + (bfq1 ? ' / BFQ1' : ''));
   else fail(b + ' bad size/magic/trailer');
 }
 

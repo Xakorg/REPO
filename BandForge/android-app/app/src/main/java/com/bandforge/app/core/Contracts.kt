@@ -1,6 +1,8 @@
 package com.bandforge.app.core
 
 import android.net.Uri
+import com.bandforge.app.ble.ConnectionUiState
+import com.bandforge.app.ble.ScannedBand
 import com.bandforge.app.model.ApiServerState
 import com.bandforge.app.model.AudioState
 import com.bandforge.app.model.AutomationRule
@@ -69,6 +71,9 @@ interface BandForgeRepository {
     val screenMirror: StateFlow<Boolean>
     val screenSnapshot: StateFlow<String>
     val logs: StateFlow<List<String>>
+    val connectionUiState: StateFlow<ConnectionUiState>
+    val scannedBands: StateFlow<List<ScannedBand>>
+    val scanning: StateFlow<Boolean>
 
     /* ---- onboarding + band ---- */
     suspend fun parseWatchLog(uri: Uri): Result<List<WatchDevice>>
@@ -76,6 +81,9 @@ interface BandForgeRepository {
     suspend fun pairManualDevice(mac: String, authKeyHex: String, name: String): Result<BandStatus>
     suspend fun forgetWatch(): Result<Unit>
     suspend fun completeOnboarding(): Result<Unit>
+    suspend fun startBandScan(showAll: Boolean): Result<Unit>
+    suspend fun stopBandScan(): Result<Unit>
+    suspend fun requestBluetoothPermissions(): Result<Unit>
     suspend fun connectBand(): Result<BandStatus>
     suspend fun disconnectBand()
     suspend fun disconnectForMiFitness(): Result<Unit>

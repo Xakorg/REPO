@@ -11,8 +11,8 @@ const LB = 4;
 const SLOT = 10087;
 const SRC = path.join(__dirname, '..', 'src', 'bandforge_os.js');
 
-function assemble() {
-  const src = fs.readFileSync(SRC, 'utf8');
+function assemble(srcFile) {
+  const src = fs.readFileSync(srcFile || SRC, 'utf8');
   const lines = src.split(/\r?\n/);
   const tokenLine = lines.filter((l) => l.indexOf('BANDFORGE_') >= 0).join('').trim();
   const body = lines.filter((l) => l.indexOf('BANDFORGE_') < 0).join('\n');

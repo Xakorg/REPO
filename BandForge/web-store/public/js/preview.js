@@ -65,7 +65,7 @@ function drawStatus(ctx, palette, item) {
   ctx.fillStyle = palette.muted;
   ctx.font = '600 9px "Space Grotesk", "Inter", sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('BDFOS', 16, 23);
+  ctx.fillText('BandForge', 16, 23);
   ctx.textAlign = 'right';
   ctx.fillText(item.verified ? 'VERIFIED  78%' : '78%', 176, 23);
   ctx.strokeStyle = 'rgba(243,244,246,0.14)';
@@ -156,10 +156,10 @@ function drawApp(ctx, palette, item, random) {
 
   ctx.fillStyle = palette.text;
   ctx.font = '700 17px "Space Grotesk", sans-serif';
-  ctx.fillText('BDFOS', 16, 82);
+  ctx.fillText('BandForge', 16, 82);
 
   const labels = words(item.title, 4);
-  const fallback = ['GMAIL', 'TASKS', 'NOTES', 'REMOTE'];
+  const fallback = ['BandForge Mail', 'BandForge Tasks', 'BandForge Notes', 'BandForge Remote'];
   while (labels.length < 4) labels.push(fallback[labels.length]);
 
   const originX = 16;

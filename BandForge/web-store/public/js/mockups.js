@@ -170,14 +170,14 @@ function gamesMarkup() {
 }
 
 const WATCH_APPLETS = {
-  gmail: { title: 'Gmail', html: gmailMarkup },
-  chat: { title: 'Chat', html: chatMarkup },
-  tasks: { title: 'Tasks', html: tasksMarkup },
-  notes: { title: 'Notes', html: notesMarkup },
-  calendar: { title: 'Calendar', html: calendarMarkup },
-  music: { title: 'BDF Music', html: musicMarkup },
-  remote: { title: 'Remote', html: remoteMarkup },
-  games: { title: 'Games', html: gamesMarkup }
+  gmail: { title: 'BandForge Mail', html: gmailMarkup },
+  chat: { title: 'BandForge Chat', html: chatMarkup },
+  tasks: { title: 'BandForge Tasks', html: tasksMarkup },
+  notes: { title: 'BandForge Notes', html: notesMarkup },
+  calendar: { title: 'BandForge Calendar', html: calendarMarkup },
+  music: { title: 'BandForge Music', html: musicMarkup },
+  remote: { title: 'BandForge Remote', html: remoteMarkup },
+  games: { title: 'BandForge Games', html: gamesMarkup }
 };
 
 function initialiseClock() {

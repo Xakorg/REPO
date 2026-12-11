@@ -1,0 +1,87 @@
+{
+  "format": "BFQ1",
+  "version": 1,
+  "basePrefixBytes": 638121,
+  "basePrefixSha256": "74443dca57a88febfd3fd587ceb3ece52de7dd5830393a47008c9918ef846489",
+  "sectionBytes": 369428,
+  "containerBytes": 1007549,
+  "partitionCeiling": 1500000,
+  "header": {
+    "offset": 0,
+    "length": 80,
+    "magic": "BFQ1"
+  },
+  "sections": [
+    {
+      "name": "atlas",
+      "offset": 80,
+      "length": 1269,
+      "crc32": 3318403325,
+      "encoding": "brotli",
+      "rawBytes": 23430,
+      "cells": 142,
+      "cellWidth": 11,
+      "cellHeight": 15,
+      "format": "A8"
+    },
+    {
+      "name": "lookup",
+      "offset": 1352,
+      "length": 1420,
+      "crc32": 2449789244,
+      "entries": 236,
+      "spaceId": 143,
+      "recordBytes": 6
+    },
+    {
+      "name": "index",
+      "offset": 2772,
+      "length": 2986,
+      "crc32": 4196573437,
+      "surahs": 114,
+      "juz": 30,
+      "nameBytes": 980
+    },
+    {
+      "name": "arabic",
+      "offset": 5760,
+      "length": 172178,
+      "crc32": 244426342,
+      "encoding": "brotli",
+      "rawBytes": 721236,
+      "records": "glyph ids, 0 = ayah separator"
+    },
+    {
+      "name": "english",
+      "offset": 177940,
+      "length": 191487,
+      "crc32": 3229020072,
+      "encoding": "brotli",
+      "rawBytes": 846398,
+      "records": "ASCII, newline = ayah separator"
+    }
+  ],
+  "sectionCrc32": 349822391,
+  "surahs": 114,
+  "ayahs": 6236,
+  "juz": 30,
+  "glyphs": {
+    "cells": 142,
+    "letters": 32,
+    "marks": 34,
+    "lookups": 236,
+    "spaceId": 143
+  },
+  "embeddedInJs": {
+    "note": "The 10,087-byte watch JS slot cannot carry 715,001 Arabic codepoints. The JS ships the complete 114-surah index and the ayah bodies listed here; every other ayah body is carried by this BFQ1 section.",
+    "surahs": [
+      1,
+      103,
+      108,
+      110,
+      112,
+      113,
+      114
+    ]
+  }
+}
