@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.bandforge.app.R
 import com.bandforge.app.data.DefaultBandForgeRepository
 import com.bandforge.app.ui.components.BandForgeCard
 import com.bandforge.app.ui.components.KeyValueRow
@@ -161,6 +162,7 @@ fun GoogleSignInCard(
 
 private fun buildClient(context: Context): GoogleSignInClient {
     val options = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+        .requestIdToken(context.getString(R.string.default_web_client_id))
         .requestEmail()
         .requestScopes(
             com.google.android.gms.common.api.Scope("https://www.googleapis.com/auth/gmail.modify"),

@@ -12,7 +12,20 @@
           "package_name": "com.bandforge.app"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "547568996265-48chim4tlc1muqel45teu37avmoe844f.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.bandforge.app",
+            "certificate_hash": "727d648e5f0045be32d11349155d3329e00e1e3d"
+          }
+        },
+        {
+          "client_id": "547568996265-rbobijl0klbj51uf1pbm3r4elp0btqmv.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyDaScqXi1mydWfvObKoArTCv70Deh1o2lI"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "547568996265-rbobijl0klbj51uf1pbm3r4elp0btqmv.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

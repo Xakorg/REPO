@@ -37,6 +37,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -628,6 +629,8 @@ private fun GoogleStep(
     onSkip: () -> Unit,
     onBack: () -> Unit
 ) {
+    val flash by repository.flashProgress.collectAsState()
+    val band by repository.bandStatus.collectAsState()
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -639,6 +642,33 @@ private fun GoogleStep(
             title = "Connect your Google account",
             subtitle = "Gmail, Chat, Tasks, Calendar and Keep sync to the wrist. You can skip and connect later from Notify & Mail."
         )
+        if (flash.active || band.osFlashed || flash.phase == "failed") {
+            BandForgeCard(padding = 16.dp) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = when {
+                            flash.active -> "Installing BandForge OS on your band... ${flash.percentLabel}"
+                            band.osFlashed -> "BandForge OS installed on your band"
+                            else -> "BandForge OS flash failed: ${flash.message}"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary
+                    )
+                    if (flash.active) {
+                        LinearProgressIndicator(
+                            progress = { flash.progress.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(6.dp),
+                            color = Emerald
+                        )
+                    }
+                    Text(
+                        text = "This started automatically the moment your band authenticated - skipping Google sign-in does not stop it. You can re-flash anytime from Home with Install / Update BandForge OS.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
+            }
+        }
         GoogleSignInCard(
             repository = repository,
             onSignedIn = onFinished

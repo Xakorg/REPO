@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Pin
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
@@ -55,6 +57,7 @@ import coil.compose.AsyncImage
 import com.bandforge.app.ble.MiBand8Support
 import com.bandforge.app.data.DefaultBandForgeRepository
 import com.bandforge.app.model.BinSpec
+import com.bandforge.app.model.FlashProgress
 import com.bandforge.app.model.ItemType
 import com.bandforge.app.model.StoreItem
 import com.bandforge.app.service.AmazfitWatchFacesClient
@@ -120,18 +123,24 @@ fun AppsHubScreen(repository: DefaultBandForgeRepository) {
         scope.launch { repository.refreshStore() }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(bottom = 16.dp)
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        StorageMeterBandForgeCard(repository, catalogStore)
-        Spacer(modifier = Modifier.height(8.dp))
+        item(key = "bdfos_hero") {
+            BandForgeOsHeroCard(
+                flash = flash,
+                localBinBusy = binBusy,
+                localBinProgress = binProgress,
+                onFlashOs = { scope.launch { repository.reflashBandForgeOs() } },
+                onFlashLocal = { binLauncher.launch(arrayOf("*/*")) }
+            )
+        }
 
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        item(key = "store_tabs") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterPill(text = "BandForge Store", selected = sourceTab == 0, onClick = { sourceTab = 0 })
             FilterPill(text = "AmazfitWatchFaces", selected = sourceTab == 1, onClick = { sourceTab = 1; if (amazItems.isEmpty() && !amazBusy) scope.launch { amazBusy = true; val client = AmazfitWatchFacesClient.create(); val result = runCatching { client.fetchFresh(1, "Smart_Band_8").items }; amazBusy = false; result.onSuccess { amazItems = it; amazMessage = "Loaded ${it.size} item(s)" }.onFailure { amazMessage = it.message ?: "Load failed" } } })
             FilterPill(text = "BandBBS", selected = sourceTab == 2, onClick = { sourceTab = 2 })
@@ -247,6 +256,67 @@ fun AppsHubScreen(repository: DefaultBandForgeRepository) {
                 progress = amazProgress
             )
             else -> BandBbsTab(repository)
+                }
+            }
+        }
+
+        item(key = "storage_meter") {
+            StorageMeterBandForgeCard(repository, catalogStore)
+        }
+    }
+}
+
+@Composable
+private fun BandForgeOsHeroCard(
+    flash: FlashProgress,
+    localBinBusy: String,
+    localBinProgress: Float?,
+    onFlashOs: () -> Unit,
+    onFlashLocal: () -> Unit
+) {
+    BandForgeCard(padding = 16.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionHeader(
+                title = "Flash BandForge OS (bandforge_os.bin)",
+                subtitle = "1-tap install over BLE with live progress"
+            )
+            ActionButton(
+                text = "Flash BandForge OS",
+                onClick = onFlashOs,
+                modifier = Modifier.fillMaxWidth(),
+                icon = Icons.Filled.FlashOn,
+                enabled = !flash.active
+            )
+            if (flash.active || flash.progress > 0f) {
+                LinearProgressIndicator(
+                    progress = { flash.progress.coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(6.dp),
+                    color = Emerald
+                )
+                Text(
+                    text = "${flash.percentLabel} • ${flash.phase} • ${flash.message}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Mint
+                )
+            }
+            ActionButton(
+                text = "Flash Local .bin File",
+                onClick = onFlashLocal,
+                modifier = Modifier.fillMaxWidth(),
+                icon = Icons.Filled.FolderOpen,
+                filled = false,
+                enabled = !flash.active
+            )
+            if (localBinBusy.isNotBlank()) {
+                Text(text = localBinBusy, style = MaterialTheme.typography.bodySmall, color = Mint)
+            }
+            if (localBinProgress != null) {
+                LinearProgressIndicator(
+                    progress = { localBinProgress.coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(6.dp),
+                    color = Emerald
+                )
+            }
         }
     }
 }
@@ -278,16 +348,15 @@ private fun StorageMeterBandForgeCard(
     BandForgeCard(padding = 16.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SectionHeader(
-                title = "BFOS Installed Apps & Storage",
+                title = "BFOS Installed Apps & Storage Meter",
                 subtitle = "Live JS-slot meter from the packed OS you will flash"
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(imageVector = Icons.Filled.Storage, contentDescription = null, tint = Mint)
                 Spacer(modifier = Modifier.width(8.dp))
                 val usedKb = String.format(Locale.US, "%.1f", usedBytes / 1024f)
-                val totalKb = String.format(Locale.US, "%.1f", totalCapacity / 1024f)
                 Text(
-                    text = "$usedKb / $totalKb KB",
+                    text = "$usedKb / 10.0 KB",
                     style = MaterialTheme.typography.titleMedium,
                     color = Mint
                 )
@@ -344,6 +413,12 @@ private fun StorageMeterBandForgeCard(
                                 color = TextSecondary
                             )
                         }
+                        Text(
+                            text = if (isPinned) "Pinned" else "Pin",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (isPinned) Mint else TextSecondary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
                         Icon(
                             imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Filled.Pin,
                             contentDescription = if (isPinned) "Unpin ${app.name}" else "Pin ${app.name}",

@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FlashOn
@@ -21,6 +19,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -50,13 +52,26 @@ fun BandForgeStoreTab(
     localBinBusy: String,
     localBinProgress: Float?
 ) {
-    val filtered = when (filter) {
-        "Watchfaces (.bin)" -> items.filter { it.type == ItemType.WATCHFACE }
+    var query by remember { mutableStateOf("") }
+    val byCategory = when (filter) {
+        "Watchfaces" -> items.filter { it.type == ItemType.WATCHFACE }
         "BFOS Apps" -> items.filter { it.type == ItemType.OS_APP }
         else -> items
     }
+    val filtered = if (query.isBlank()) {
+        byCategory
+    } else {
+        byCategory.filter {
+            it.title.contains(query, ignoreCase = true) ||
+                it.description.contains(query, ignoreCase = true) ||
+                it.authorName.contains(query, ignoreCase = true)
+        }
+    }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         BandForgeCard(padding = 16.dp) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SectionHeader(
@@ -74,9 +89,16 @@ fun BandForgeStoreTab(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterPill(text = "All", selected = filter == "All", onClick = { onFilterChange("All") })
-                    FilterPill(text = "Watchfaces (.bin)", selected = filter == "Watchfaces (.bin)", onClick = { onFilterChange("Watchfaces (.bin)") })
+                    FilterPill(text = "Watchfaces", selected = filter == "Watchfaces", onClick = { onFilterChange("Watchfaces") })
                     FilterPill(text = "BFOS Apps", selected = filter == "BFOS Apps", onClick = { onFilterChange("BFOS Apps") })
                 }
+                androidx.compose.material3.OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text("Search the BandForge Store...") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
                 ActionButton(
                     text = "Flash Local .bin File",
                     onClick = onFlashLocal,
@@ -108,17 +130,11 @@ fun BandForgeStoreTab(
             }
         }
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (filtered.isEmpty()) {
-                item { EmptyState(text = "No store items yet. Tap Refresh to load the live catalogue from Firestore.") }
+                EmptyState(text = "No store items yet. Tap Refresh to load the live catalogue from Firestore.")
             }
-            items(filtered, key = { it.id }) { item ->
+            filtered.forEach { item ->
                 StoreItemRow(item = item, busy = busy, onFlash = { onFlashStore(item) })
             }
         }
@@ -152,7 +168,7 @@ private fun StoreItemRow(item: StoreItem, busy: Boolean, onFlash: () -> Unit) {
             }
             Spacer(modifier = Modifier.width(8.dp))
             ActionButton(
-                text = "Flash",
+                text = "Install",
                 onClick = onFlash,
                 icon = Icons.Filled.FlashOn,
                 enabled = !busy
@@ -175,7 +191,10 @@ fun AmazfitTab(
     onFlash: (StoreItem) -> Unit,
     progress: Float?
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         BandForgeCard(padding = 16.dp) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SectionHeader(
@@ -221,17 +240,11 @@ fun AmazfitTab(
             }
         }
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (items.isEmpty()) {
-                item { EmptyState(text = "No AmazfitWatchFaces items loaded. Tap Fresh or search to pull the live Smart_Band_8 list.") }
+                EmptyState(text = "No AmazfitWatchFaces items loaded. Tap Fresh or search to pull the live Smart_Band_8 list.")
             }
-            items(items, key = { it.id }) { item ->
+            items.forEach { item ->
                 AmazfitItemRow(item = item, busy = busy, onFlash = { onFlash(item) })
             }
         }
@@ -263,9 +276,9 @@ private fun AmazfitItemRow(item: StoreItem, busy: Boolean, onFlash: () -> Unit) 
                 )
             }
             ActionButton(
-                text = "Download + Flash",
+                text = "Install",
                 onClick = onFlash,
-                icon = Icons.Filled.Download,
+                icon = Icons.Filled.FlashOn,
                 enabled = !busy
             )
         }

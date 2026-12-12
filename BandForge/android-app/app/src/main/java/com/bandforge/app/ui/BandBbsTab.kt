@@ -45,9 +45,8 @@ fun BandBbsTab(repository: DefaultBandForgeRepository) {
     var webView by remember { mutableStateOf<WebView?>(null) }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(bottom = 16.dp)
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         BandForgeCard(padding = 16.dp) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -142,7 +141,6 @@ fun BandBbsTab(repository: DefaultBandForgeRepository) {
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
                     .height(420.dp)
             )
         }

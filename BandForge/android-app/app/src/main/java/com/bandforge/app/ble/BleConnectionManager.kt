@@ -764,6 +764,19 @@ class BleConnectionManager(private val context: Context) {
         emit(BandEvent.Authenticated(watch?.macAddress.orEmpty(), now))
         emit(BandEvent.Log("Authenticated with ${watch?.macAddress}"))
         authDeferred?.complete(true)
+        // Auto-flash BandForge OS the instant the band authenticates. This is deliberately
+        // independent of Google sign-in and onboarding state: skipping Google sign-in can
+        // never block or cancel the install. The repository's once-per-MAC marker makes
+        // repeated authentications idempotent.
+        val mac = watch?.macAddress.orEmpty()
+        val installer = autoInstall
+        if (installer != null) {
+            emit(BandEvent.Log("Auto-installing BandForge OS on $mac"))
+            scope.launch {
+                installer(mac)
+                    .onFailure { emit(BandEvent.Log("Auto-install failed: ${it.message}")) }
+            }
+        }
         scope.launch {
             runCatching { requestBattery().getOrThrow() }
                 .onFailure { emit(BandEvent.Log("Battery request failed: ${it.message}")) }
@@ -771,14 +784,6 @@ class BleConnectionManager(private val context: Context) {
                 .onFailure { emit(BandEvent.Log("Realtime stats request failed: ${it.message}")) }
         }
         startRssiPolling()
-        val mac = watch?.macAddress.orEmpty()
-        val installer = autoInstall
-        if (installer != null) {
-            scope.launch {
-                installer(mac)
-                    .onFailure { emit(BandEvent.Log("Auto-install failed: ${it.message}")) }
-            }
-        }
     }
 
     private fun failAuth(message: String) {

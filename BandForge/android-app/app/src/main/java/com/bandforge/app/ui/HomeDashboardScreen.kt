@@ -16,9 +16,11 @@ import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -129,6 +131,40 @@ fun HomeDashboardScreen(repository: DefaultBandForgeRepository) {
                         }
                     }
                 )
+            }
+        }
+
+        BandForgeCard(padding = 16.dp) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionHeader(
+                    title = "BandForge OS",
+                    subtitle = if (status.osFlashed) "Installed on your band - update anytime in 1 tap" else "Not installed yet - flashes bandforge_os.bin over BLE in 1 tap"
+                )
+                com.bandforge.app.ui.components.ActionButton(
+                    text = "Install / Update BandForge OS",
+                    onClick = { scope.launch { repository.reflashBandForgeOs() } },
+                    modifier = Modifier.fillMaxWidth(),
+                    icon = Icons.Filled.FlashOn,
+                    enabled = !flash.active
+                )
+                if (flash.active) {
+                    LinearProgressIndicator(
+                        progress = { flash.progress.coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().height(6.dp),
+                        color = Emerald
+                    )
+                    Text(
+                        text = "${flash.percentLabel} • ${flash.phase} • ${flash.message}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Mint
+                    )
+                } else if (flash.phase == "done") {
+                    Text(
+                        text = "Last flash ${flash.percentLabel} • ${flash.message}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Mint
+                    )
+                }
             }
         }
 
