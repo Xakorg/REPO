@@ -89,6 +89,7 @@ fun AppsHubScreen(repository: DefaultBandForgeRepository) {
     val replacementMode by catalogStore.replacementMode.collectAsState()
     val storeItems by repository.storeItems.collectAsState()
     val flash by repository.flashProgress.collectAsState()
+    val logs by repository.logs.collectAsState()
 
     var sourceTab by remember { mutableStateOf(0) } // 0 Store, 1 Amazfit, 2 BandBBS
     var storeFilter by remember { mutableStateOf("All") }
@@ -133,6 +134,7 @@ fun AppsHubScreen(repository: DefaultBandForgeRepository) {
                 flash = flash,
                 localBinBusy = binBusy,
                 localBinProgress = binProgress,
+                diagnosticLines = logs,
                 onFlashOs = { scope.launch { repository.reflashBandForgeOs() } },
                 onFlashLocal = { binLauncher.launch(arrayOf("*/*")) }
             )
@@ -271,6 +273,7 @@ private fun BandForgeOsHeroCard(
     flash: FlashProgress,
     localBinBusy: String,
     localBinProgress: Float?,
+    diagnosticLines: List<String>,
     onFlashOs: () -> Unit,
     onFlashLocal: () -> Unit
 ) {
@@ -299,6 +302,7 @@ private fun BandForgeOsHeroCard(
                     color = Mint
                 )
             }
+            com.bandforge.app.ui.components.BleDiagnosticsLog(lines = diagnosticLines)
             ActionButton(
                 text = "Flash Local .bin File",
                 onClick = onFlashLocal,

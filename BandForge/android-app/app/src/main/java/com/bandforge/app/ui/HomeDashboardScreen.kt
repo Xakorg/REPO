@@ -59,6 +59,7 @@ import kotlinx.coroutines.launch
 fun HomeDashboardScreen(repository: DefaultBandForgeRepository) {
     val status by repository.bandStatus.collectAsState()
     val flash by repository.flashProgress.collectAsState()
+    val logs by repository.logs.collectAsState()
     val heartRate by repository.heartRate.collectAsState()
     val steps by repository.steps.collectAsState()
     val settings by repository.settings.collectAsState()
@@ -165,6 +166,7 @@ fun HomeDashboardScreen(repository: DefaultBandForgeRepository) {
                         color = Mint
                     )
                 }
+                com.bandforge.app.ui.components.BleDiagnosticsLog(lines = logs)
             }
         }
 

@@ -335,6 +335,19 @@ object MiBand8Support {
         for (ch in text) append(if (ch.code in 0x20..0x7E) ch else ' ')
     }
 
+    /**
+     * Human-readable MiWear status names for diagnostics. Only the codes
+     * documented by Gadgetbridge's XiaomiProto are named (watchface
+     * installStatus: 0 = not installed yet, 2 = already installed); every
+     * other code is reported verbatim so an unexpected watch status (busy,
+     * no space, CRC failure, ...) is visible instead of guessed at.
+     */
+    fun miwearStatusName(code: Int): String = when (code) {
+        0 -> "OK"
+        2 -> "ALREADY_INSTALLED"
+        else -> "UNKNOWN_$code"
+    }
+
     private fun usedBytes(slot: ByteArray): Int {
         var last = -1
         for (index in slot.indices) {
@@ -434,9 +447,13 @@ object MiWearCrypto {
         val plain = ctrCrypt(cipher, nonce, body)
         val expected = cbcMac(cipher, nonce, plain)
         val s0 = block(cipher, counterBlock(nonce, 0))
+        // Compare unsigned bytes: Kotlin's Byte.toInt() sign-extends, so XOR-ing
+        // the raw converted values makes a valid tag look wrong whenever the
+        // sign bits do not cancel (this was the "failed its tag check" bug).
         var diff = 0
         for (i in 0 until TAG_BYTES) {
-            diff = diff or ((expected[i].toInt() xor s0[i].toInt()) xor (givenTag[i].toInt() and 0xFF))
+            val expectedByte = (expected[i].toInt() xor s0[i].toInt()) and 0xFF
+            diff = diff or (expectedByte xor (givenTag[i].toInt() and 0xFF))
         }
         return if (diff == 0) plain else null
     }

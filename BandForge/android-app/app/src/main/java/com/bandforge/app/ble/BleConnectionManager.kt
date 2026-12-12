@@ -118,6 +118,7 @@ class BleConnectionManager(private val context: Context) {
     private var uploadAckDeferred: CompletableDeferred<UploadAck>? = null
     private var writeDeferred: CompletableDeferred<Int>? = null
     private var descriptorDeferred: CompletableDeferred<Int>? = null
+    private var pendingDescriptorCharacteristic: UUID? = null
     private var mtuDeferred: CompletableDeferred<Int>? = null
 
     private data class UploadAck(val chunkSize: Int?, val resumePosition: Int, val unknown2: Int)
@@ -425,6 +426,7 @@ class BleConnectionManager(private val context: Context) {
                     IllegalStateException("Container has no numeric watchface id at 0x28")
                 )
             val md5 = MiBand8Support.md5(bytes)
+            diag("Install-start: watchfaceId=$watchfaceId size=${bytes.size} md5=${toHex(md5)}")
             val mac = watch?.macAddress.orEmpty()
             try {
                 setFlash(FlashPhase.PREPARING, 0f, "Preparing watchface install", 0, bytes.size, mac)
@@ -440,11 +442,19 @@ class BleConnectionManager(private val context: Context) {
                 val status = withTimeoutOrNull(INSTALL_TIMEOUT_MS) { startDeferred.await() }
                 installStartDeferred = null
                 if (status == null) {
-                    return@withLock Result.failure(IllegalStateException("Watch did not answer the install-start command"))
+                    diag("Install-start timed out after ${INSTALL_TIMEOUT_MS}ms with no type=4/subtype=4 reply")
+                    return@withLock Result.failure(
+                        IllegalStateException("Watch did not answer the install-start command (see BLE diagnostics)")
+                    )
                 }
                 if (status != 0) {
-                    return@withLock Result.failure(IllegalStateException("Watch rejected watchface install (status $status)"))
+                    val named = MiBand8Support.miwearStatusName(status)
+                    diag("Install-start rejected by watch: status=$status ($named)")
+                    return@withLock Result.failure(
+                        IllegalStateException("Watch rejected watchface install (status $status $named)")
+                    )
                 }
+                diag("Install-start accepted; requesting MiWear data upload")
 
                 setFlash(FlashPhase.UPLOADING, 0f, "Flashing bandforge_os.bin (0%)...", 0, bytes.size, mac)
                 val uploadRequest = MiWearProto.Writer()
@@ -617,7 +627,15 @@ class BleConnectionManager(private val context: Context) {
             descriptor: BluetoothGattDescriptor,
             status: Int
         ) {
-            descriptorDeferred?.complete(status)
+            diag(
+                "CCCD write callback 0x${shortUuid(descriptor.characteristic.uuid)} " +
+                    "status=$status uuid=${descriptor.uuid}"
+            )
+            if (descriptor.uuid == MiWearProtocol.CCCD &&
+                pendingDescriptorCharacteristic == descriptor.characteristic.uuid
+            ) {
+                descriptorDeferred?.complete(status)
+            }
         }
 
         override fun onReadRemoteRssi(g: BluetoothGatt, rssi: Int, status: Int) {
@@ -648,7 +666,9 @@ class BleConnectionManager(private val context: Context) {
 
     private suspend fun authenticate(g: BluetoothGatt) {
         try {
+            diag("GATT services=${g.services?.size ?: 0}; requesting MTU 512")
             requestMtu(g)
+            diag("MTU negotiated: $mtu")
             val service = g.getService(MiWearProtocol.SERVICE)
             if (service == null) {
                 failAuth("0xFE95 service missing; this is not a Xiaomi band")
@@ -669,8 +689,23 @@ class BleConnectionManager(private val context: Context) {
             }
             gatt = g
             setUiState("Authenticating 16-byte Auth Key...", mac = watch?.macAddress.orEmpty(), connected = true)
-            listOfNotNull(readChar, writeChar, activityChannel.characteristic, uploadChannel.characteristic)
-                .forEach { enableNotifications(g, it) }
+            // Gadgetbridge order: MTU 512 -> notify(0052, 0051, 0053, 0055) ->
+            // auth handshake. Every subscription must be confirmed by
+            // onDescriptorWrite before the first auth packet is sent; a
+            // silently failed 0051 subscription would strand every reply.
+            val subscribeTargets = listOfNotNull(
+                readChar, writeChar,
+                activityChannel.characteristic, uploadChannel.characteristic
+            )
+            for (target in subscribeTargets) {
+                if (!enableNotifications(g, target)) {
+                    failAuth(
+                        "Notification subscription failed for 0x${shortUuid(target.uuid)}; aborting before auth"
+                    )
+                    return
+                }
+            }
+            diag("All MiWear notifications enabled; starting HMAC-SHA256 auth handshake")
 
             val key = secretKey ?: run {
                 failAuth("No auth key")
@@ -692,6 +727,7 @@ class BleConnectionManager(private val context: Context) {
                 failAuth("Band did not return a watch nonce")
                 return
             }
+            diag("Auth: watch nonce received (${watchNonce.size}B); deriving HKDF session keys")
             val derived = MiWearCrypto.computeAuthStep3Hmac(key, phoneNonce, watchNonce)
             System.arraycopy(derived, 0, decryptionKey, 0, 16)
             System.arraycopy(derived, 16, encryptionKey, 0, 16)
@@ -703,6 +739,7 @@ class BleConnectionManager(private val context: Context) {
                 failAuth("Watch HMAC mismatch; check the 16-byte auth key")
                 return
             }
+            diag("Auth: watch HMAC verified - session keys established; sending auth step 3")
             val region = Locale.getDefault().language.uppercase(Locale.ROOT).take(2).padEnd(2, 'N')
             val deviceInfo = MiWearProto.Writer()
                 .uint32Field(1, 0)
@@ -730,6 +767,7 @@ class BleConnectionManager(private val context: Context) {
                 failAuth("Band rejected the auth step 3 response")
                 return
             }
+            diag("Auth: session token accepted (subtype 27); encrypted channel ready")
             encryptionInitialized = true
             allChannels.forEach { it.reset() }
             onAuthenticated(g)
@@ -786,6 +824,26 @@ class BleConnectionManager(private val context: Context) {
         startRssiPolling()
     }
 
+    /**
+     * Live BLE diagnostic line: written to Logcat under tag "BandForgeBLE"
+     * and emitted as a [BandEvent.Log] so the on-screen diagnostic viewer
+     * (last 10 lines) shows raw GATT/Protobuf activity instead of timing
+     * out silently.
+     */
+    private fun diag(message: String) {
+        Log.d(TAG, message)
+        emit(BandEvent.Log(message))
+    }
+
+    private fun hexPreview(value: ByteArray, maxBytes: Int = 48): String {
+        val shown = value.copyOfRange(0, minOf(value.size, maxBytes))
+        val suffix = if (value.size > maxBytes) " …(${value.size}B total)" else ""
+        return toHex(shown) + suffix
+    }
+
+    private fun shortUuid(uuid: UUID): String =
+        uuid.toString().substring(4, 8).uppercase(Locale.ROOT)
+
     private fun failAuth(message: String) {
         emit(BandEvent.Log("Auth failure: $message"))
         setUiState(message, mac = watch?.macAddress.orEmpty(), connected = gatt != null, error = message)
@@ -814,6 +872,7 @@ class BleConnectionManager(private val context: Context) {
             ?: return Result.failure(IllegalStateException("${channel.name} characteristic unavailable"))
         return channel.sendMutex.withLock {
             runCatching {
+                diag("TX-PACK ${channel.name} task=$task encrypt=$encrypt ${plain.size}B")
                 val encrypted = if (encrypt) {
                     MiWearCrypto.aesCcmEncrypt(
                         encryptionKey,
@@ -879,6 +938,7 @@ class BleConnectionManager(private val context: Context) {
     }
 
     private fun handleNotification(uuid: UUID, value: ByteArray) {
+        diag("RX 0x${shortUuid(uuid)} ${value.size}B: ${hexPreview(value)}")
         when (uuid) {
             readChannel.characteristic?.uuid,
             writeChannel.characteristic?.uuid -> {
@@ -951,7 +1011,7 @@ class BleConnectionManager(private val context: Context) {
                 val body = value.copyOfRange(4, value.size)
                 val plain = if (encFlag == 1) decryptPayload(body) else body
                 if (plain != null) deliverPayload(channel, plain)
-                else emit(BandEvent.Log("Encrypted command failed its tag check"))
+                else diag("Encrypted command failed its tag check (${body.size}B: ${hexPreview(body)})")
             }
             3 -> {
                 if (value.size < 4) return
@@ -1039,13 +1099,22 @@ class BleConnectionManager(private val context: Context) {
             return
         }
         val subtype = MiWearProto.varint(fields, 2)?.toInt() ?: -1
+        diag("RX cmd type=$type subtype=$subtype ${plain.size}B")
         when (type) {
             1 -> handleAuthCommand(fields, subtype)
             2 -> if (subtype == 1) handleBattery(fields)
-            4 -> if (subtype == 4) {
+            4 -> {
                 val watchface = MiWearProto.embedded(fields, 6)
-                val status = watchface?.let { MiWearProto.varint(it, 5)?.toInt() } ?: -1
-                installStartDeferred?.complete(status)
+                if (subtype == 4) {
+                    val status = watchface?.let { MiWearProto.varint(it, 5)?.toInt() } ?: -1
+                    diag(
+                        "RX watchface installStatus=$status " +
+                            "(${MiBand8Support.miwearStatusName(status)})"
+                    )
+                    installStartDeferred?.complete(status)
+                } else {
+                    diag("RX watchface subtype=$subtype ack=${watchface?.let { MiWearProto.varint(it, 4) }}")
+                }
             }
             8 -> if (subtype == 47) handleRealtimeStats(fields)
             18 -> if (subtype == 2) {
@@ -1109,13 +1178,16 @@ class BleConnectionManager(private val context: Context) {
     private fun handleUploadAck(fields: List<FieldAlias>) {
         val dataUpload = MiWearProto.embedded(fields, 24) ?: return
         val ack = MiWearProto.embedded(dataUpload, 2) ?: return
-        uploadAckDeferred?.complete(
-            UploadAck(
-                chunkSize = MiWearProto.varint(ack, 5)?.toInt(),
-                resumePosition = MiWearProto.varint(ack, 4)?.toInt() ?: 0,
-                unknown2 = MiWearProto.varint(ack, 2)?.toInt() ?: 0
-            )
+        val parsed = UploadAck(
+            chunkSize = MiWearProto.varint(ack, 5)?.toInt(),
+            resumePosition = MiWearProto.varint(ack, 4)?.toInt() ?: 0,
+            unknown2 = MiWearProto.varint(ack, 2)?.toInt() ?: 0
         )
+        diag(
+            "RX dataUploadAck unknown2=${parsed.unknown2} " +
+                "resume=${parsed.resumePosition} chunkSize=${parsed.chunkSize}"
+        )
+        uploadAckDeferred?.complete(parsed)
     }
 
     private fun parseBatteryLevel(value: ByteArray) {
@@ -1173,12 +1245,33 @@ class BleConnectionManager(private val context: Context) {
         mtu = negotiated ?: EXPECTED_MTU
     }
 
-    private suspend fun enableNotifications(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
+    /**
+     * Subscribe to [characteristic] exactly like Gadgetbridge's builder
+     * notify action: local notification on, CCCD (0x2902) written with
+     * [BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE], and the
+     * subscription only counts as done when onDescriptorWrite reports
+     * GATT_SUCCESS for this characteristic. Returns false (with a diag
+     * line) on any failure so callers never proceed half-subscribed.
+     */
+    private suspend fun enableNotifications(
+        g: BluetoothGatt,
+        characteristic: BluetoothGattCharacteristic
+    ): Boolean {
+        val label = shortUuid(characteristic.uuid)
         val enabled = runCatching { g.setCharacteristicNotification(characteristic, true) }.getOrDefault(false)
-        if (!enabled) return
-        val descriptor = characteristic.getDescriptor(MiWearProtocol.CCCD) ?: return
+        if (!enabled) {
+            diag("CCCD 0x$label setCharacteristicNotification=false")
+            return false
+        }
+        val descriptor = characteristic.getDescriptor(MiWearProtocol.CCCD)
+        if (descriptor == null) {
+            diag("CCCD 0x$label missing 0x2902 descriptor")
+            return false
+        }
+        diag("CCCD 0x$label writing ENABLE_NOTIFICATION_VALUE (01 00)")
         val deferred = CompletableDeferred<Int>()
         descriptorDeferred = deferred
+        pendingDescriptorCharacteristic = characteristic.uuid
         val started = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             runCatching { g.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) }
                 .getOrDefault(BluetoothGatt.GATT_FAILURE)
@@ -1193,10 +1286,15 @@ class BleConnectionManager(private val context: Context) {
         }
         if (started != BluetoothGatt.GATT_SUCCESS) {
             descriptorDeferred = null
-            return
+            pendingDescriptorCharacteristic = null
+            diag("CCCD 0x$label descriptor write failed to start ($started)")
+            return false
         }
-        withTimeoutOrNull(DESCRIPTOR_TIMEOUT_MS) { deferred.await() }
+        val status = withTimeoutOrNull(DESCRIPTOR_TIMEOUT_MS) { deferred.await() }
         descriptorDeferred = null
+        pendingDescriptorCharacteristic = null
+        diag("CCCD 0x$label subscribed, onDescriptorWrite status=${status ?: "timeout"}")
+        return status == BluetoothGatt.GATT_SUCCESS
     }
 
     private suspend fun rawWrite(
@@ -1206,6 +1304,7 @@ class BleConnectionManager(private val context: Context) {
     ): Result<Int> = writeMutex.withLock {
         val deferred = CompletableDeferred<Int>()
         writeDeferred = deferred
+        diag("TX 0x${shortUuid(characteristic.uuid)} ${value.size}B: ${hexPreview(value)}")
         val started = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             runCatching {
                 g.writeCharacteristic(characteristic, value, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)
@@ -1226,6 +1325,7 @@ class BleConnectionManager(private val context: Context) {
         }
         val status = withTimeoutOrNull(WRITE_TIMEOUT_MS) { deferred.await() }
         writeDeferred = null
+        diag("TX result 0x${shortUuid(characteristic.uuid)} status=${status ?: "timeout"}")
         when {
             status == null -> Result.failure(IllegalStateException("GATT write timed out"))
             status != BluetoothGatt.GATT_SUCCESS -> Result.failure(IllegalStateException("GATT write status $status"))
@@ -1319,7 +1419,7 @@ class BleConnectionManager(private val context: Context) {
     private fun asciiSafe(text: String): String = MiBand8Support.asciiSafe(text)
 
     companion object {
-        private const val TAG = "BleConnectionManager"
+        private const val TAG = "BandForgeBLE"
 
         val SERVICE: UUID = MiWearProtocol.SERVICE
         val COMMAND_READ: UUID = MiWearProtocol.COMMAND_READ

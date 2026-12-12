@@ -13,7 +13,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -51,6 +54,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -409,6 +413,79 @@ fun RefreshButton(onClick: () -> Unit, enabled: Boolean = true) {
         Text(text = "Refresh", style = MaterialTheme.typography.labelSmall, color = Mint)
     }
 }
+
+/**
+ * Live BLE diagnostic viewer: the last 10 raw GATT/Protobuf status lines
+ * (Logcat tag "BandForgeBLE", mirrored into the repository log flow) shown
+ * right under the flash progress bar so a MiWear status answer from the
+ * watch is visible on screen instead of timing out silently.
+ */
+@Composable
+fun BleDiagnosticsLog(lines: List<String>, modifier: Modifier = Modifier) {
+    val visible = lines.takeLast(BLE_DIAG_LINES)
+    val timestampPrefix = remember { Regex("^\\[\\d+]\\s*") }
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = DimSurface,
+        border = BorderStroke(1.dp, CardBorder)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "BLE diagnostics",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Mint
+                )
+                Text(
+                    text = "tag BandForgeBLE • last ${visible.size}/$BLE_DIAG_LINES",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary
+                )
+            }
+            if (visible.isEmpty()) {
+                Text(
+                    text = "No BLE frames yet - connect the band to stream GATT traffic.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 170.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    visible.forEach { raw ->
+                        val line = raw.replace(timestampPrefix, "")
+                        val failed = BLE_DIAG_FAILURE_HINTS.any { line.contains(it, ignoreCase = true) }
+                        Text(
+                            text = line,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+                            ),
+                            color = if (failed) Crimson else TextSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private const val BLE_DIAG_LINES = 10
+private val BLE_DIAG_FAILURE_HINTS =
+    listOf("fail", "timeout", "reject", "nack", "mismatch", "error", "abort")
 
 @Composable
 fun ProgressRow(label: String, progress: Float, accent: Color = Emerald) {

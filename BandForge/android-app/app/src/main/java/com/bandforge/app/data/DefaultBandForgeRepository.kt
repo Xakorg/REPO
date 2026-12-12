@@ -201,7 +201,7 @@ class DefaultBandForgeRepository(
                 )
             }
             val assetHash = runCatching {
-                hashBytes(context.assets.open(WatchTokens.OS_ASSET).use { input -> input.readAllBytes() })
+                hashBytes(context.assets.open(WatchTokens.OS_ASSET).use { input -> input.readBytes() })
                     .take(16)
             }.getOrDefault("")
             val flashed = assetHash.isNotBlank() && prefs.isOsFlashed(savedDevice.macAddress, assetHash)
@@ -290,7 +290,7 @@ class DefaultBandForgeRepository(
     /* ------------------------------------------------------------------ onboarding + band */
     override suspend fun parseWatchLog(uri: Uri): Result<List<WatchDevice>> = withContext(Dispatchers.IO) {
         runCatching {
-            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readAllBytes() }
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                 ?: throw IllegalArgumentException("Could not read $uri")
             val parsed = parser.parse(bytes, uri.lastPathSegment.orEmpty())
             onboarding.update { it.copy(devices = parsed, step = 1, error = "") }
@@ -567,7 +567,7 @@ class DefaultBandForgeRepository(
     override suspend fun flashLocalBin(uri: Uri, onProgress: (Float) -> Unit): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readAllBytes() }
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: throw IllegalArgumentException("Could not read $uri")
                 val problems = MiBand8Support.validate(bytes)
                 if (problems.isNotEmpty()) {
@@ -590,7 +590,7 @@ class DefaultBandForgeRepository(
             }
             log(if (automatic) "Starting automatic BDFOS install" else "Starting manual BDFOS reflash")
 
-            val assetBytes = context.assets.open(WatchTokens.OS_ASSET).use { it.readAllBytes() }
+            val assetBytes = context.assets.open(WatchTokens.OS_ASSET).use { it.readBytes() }
             val problems = MiBand8Support.validate(assetBytes)
             if (problems.isNotEmpty()) {
                 throw IllegalArgumentException("Bundled OS invalid: ${problems.joinToString("; ")}")
@@ -853,7 +853,7 @@ class DefaultBandForgeRepository(
     /* ------------------------------------------------------------------ watch payload */
     override suspend fun buildBandBin(): Result<ByteArray> = withContext(Dispatchers.IO) {
         runCatching {
-            val assetBytes = context.assets.open(WatchTokens.OS_ASSET).use { it.readAllBytes() }
+            val assetBytes = context.assets.open(WatchTokens.OS_ASSET).use { it.readBytes() }
             packer.pack(assetBytes, buildWatchData()).bytes
         }
     }

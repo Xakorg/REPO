@@ -44,7 +44,7 @@ class BandBbsDownloader {
             }
 
             val body = runCatching {
-                connection.inputStream.use { readAllBytes(it) }
+                connection.inputStream.use { readFullyBytes(it) }
             }.getOrDefault(null)
 
             if (connection.responseCode !in 200..299) {
@@ -68,7 +68,7 @@ class BandBbsDownloader {
             var entry: ZipEntry? = zipInput.nextEntry
             while (entry != null) {
                 if (!entry.isDirectory && entry.name.endsWith(".bin", ignoreCase = true)) {
-                    val candidate = readAllBytes(zipInput)
+                    val candidate = readFullyBytes(zipInput)
                     if (candidate.size <= MAX_TOTAL && MiBand8Support.validate(candidate).isEmpty()) {
                         return candidate
                     }
@@ -92,7 +92,7 @@ class BandBbsDownloader {
         return bytes
     }
 
-    private fun readAllBytes(input: InputStream): ByteArray {
+    private fun readFullyBytes(input: InputStream): ByteArray {
         val out = ByteArrayOutputStream()
         val buffer = ByteArray(8192)
         var read = input.read(buffer)
