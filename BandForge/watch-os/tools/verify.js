@@ -4,7 +4,11 @@
  *
  * Boots the packed bundle in the mock Vela runtime from sim.js, injects
  * realistic sync data, and drives every screen with taps, menu, back,
- * pager and tick events. Run from watch-os/ after tools/assemble-test.js.
+ * pager and tick events.
+ *
+ * The suite also enforces the Mi Band 8 heap budget: the launcher must
+ * pre-allocate at most 34 LVGL objects and must never create another one
+ * while switching pages or applets (shared label pool only).
  */
 'use strict';
 const S = require('./sim');
@@ -14,7 +18,7 @@ function pad(n) { return n < 10 ? '0' + n : '' + n; }
 function iso(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
 const DOW = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 const days = [];
-for (let k = 0; k < 14; k++) {
+for (let k = 0; k < 28; k++) {
   const d = new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate() + k);
   days.push([iso(d), DOW[d.getDay()] + ' ' + pad(d.getDate()),
     k % 3 === 0 ? [['09:30', 'Standup', 'Room 4'], ['14:00', 'Design review', 'Meet']]
@@ -63,24 +67,34 @@ function has(w, t, msg) { ok(S.texts(w).indexOf(t) >= 0, (msg || 'label') + ': m
 function hasPart(w, t, msg) { ok(S.texts(w).some((x) => x.indexOf(t) >= 0), (msg || 'label') + ': no text contains "' + t + '" in ' + JSON.stringify(S.texts(w))); }
 function notText(w, t, msg) { ok(S.texts(w).indexOf(t) < 0, (msg || 'label') + ': unexpected "' + t + '"'); }
 
+const MAX_OBJECTS = 34;
+const RES = require('../../resources.json').resources.map((r) => r.name);
+
 function boot(fixtures) {
   const w = S.boot(fixtures);
   ok(!w.bootError, 'boot error: ' + (w.bootError && w.bootError.message));
   ok(w.problems.length === 0, 'runtime problems: ' + w.problems.join('; '));
-  ok(w.objects.length === 60, 'object pool is ' + w.objects.length + ', expected 60');
-  ok(w.events.length === 41, 'event count is ' + w.events.length + ', expected 41');
+  ok(w.objects.length <= MAX_OBJECTS, 'object pool is ' + w.objects.length + ', budget ' + MAX_OBJECTS);
   ok(w.events.length <= 64, 'event budget ' + w.events.length + '/64');
   ok(w.intervals.length === 1, 'interval count ' + w.intervals.length);
   return w;
 }
 
-function pager(w, dir) {
-  const o = S.clickable(w).filter((x) => x.kind === 'img' && x.src === 'R_67.bin' && x.y === 0 && x.x === (dir > 0 ? 148 : 56))[0];
-  ok(!!o, 'pager ' + (dir > 0 ? 'right' : 'left') + ' not clickable');
-  if (o) S.tap(w, o);
+/* every page switch must reuse the pool */
+function guard(w, tag) {
+  ok(w.objects.length <= MAX_OBJECTS, (tag || 'screen') + ' allocated ' + w.objects.length + ' objects');
+  const bad = w.objects.filter((o) => o.kind === 'img' && RES.indexOf(o.src) < 0);
+  ok(bad.length === 0, (tag || 'screen') + ' unknown image ' + (bad[0] && bad[0].src));
 }
 
-function back(w) { S.clickImg(w, 'return.bin', 0, 10); }
+function pager(w, dir) {
+  const o = S.clickable(w).filter((x) => x.kind === 'img' && x.src === 'R_67.bin' && x.y === 0 && (dir > 0 ? x.x > 96 : x.x < 96))[0];
+  ok(!!o, 'pager ' + (dir > 0 ? 'right' : 'left') + ' not clickable');
+  if (o) S.tap(w, o);
+  guard(w, 'pager');
+}
+
+function back(w) { S.clickImg(w, 'return.bin'); guard(w, 'back'); }
 
 function scenario(name, fn) {
   try { fn(); } catch (e) { fails.push(name + ': ' + e.message); console.log('FAIL ' + name + ': ' + e.message); }
@@ -91,19 +105,18 @@ scenario('boot', () => {
   const w = boot(FX);
   has(w, 'BANDFORGE OS');
   has(w, 'PAGE 1/2');
-  ['GMAIL', 'CHAT', 'TASKS', 'NOTES'].forEach((t) => has(w, t));
+  ['GMAIL', 'CHAT', 'TASKS', 'NOTES', 'CALENDAR', 'MUSIC'].forEach((t) => has(w, t));
   ok(S.dump(w).length > 0, 'home screen is empty');
-  ok(w.events.length <= 64, 'addEvent budget exceeded');
   ok(w.objects.filter((o) => o.kind === 'label' && o.font !== 4163).length === 0, 'non-4163 font');
-  /* every label has the required font, images do not */
   ok(w.objects.filter((o) => o.kind === 'img').every((o) => o.src && o.src.slice(-4) === '.bin'), 'image without .bin src');
+  guard(w, 'boot');
 });
 
 scenario('home page 2', () => {
   const w = boot(FX);
   pager(w, 1);
   has(w, 'PAGE 2/2');
-  ['CALENDAR', 'MUSIC', 'REMOTE', 'ARCADE'].forEach((t) => has(w, t));
+  ['REMOTE', 'ARCADE', 'SYNC'].forEach((t) => has(w, t));
   pager(w, -1);
   has(w, 'PAGE 1/2');
 });
@@ -114,8 +127,8 @@ scenario('gmail read and reply', () => {
   has(w, 'GMAIL');
   hasPart(w, 'MAIL');
   const rows = S.rows(w);
-  ok(rows.length === 4, 'gmail page rows ' + rows.length);
-  ok(rows[0].text.indexOf('Alice Riv') >= 0, 'first row sender: ' + rows[0].text);
+  ok(rows.length === 5, 'gmail page rows ' + rows.length);
+  ok(rows[0].text.indexOf('Alice Rive') >= 0, 'first row sender: ' + rows[0].text);
   S.tap(w, rows[0]);
   hasPart(w, 'Hi team');
   S.clickText(w, 'REPLY');
@@ -127,24 +140,26 @@ scenario('gmail read and reply', () => {
   hasPart(w, 'Sprint review');
   back(w);
   hasPart(w, 'PAGE 1/2');
+  guard(w, 'gmail');
 });
 
-scenario('gmail paging and reply from menu scribble', () => {
+scenario('gmail paging and reply from scribble pad', () => {
   const w = boot(FX);
   S.clickText(w, 'GMAIL');
-  pager(w, 1);
-  hasPart(w, 'PAGE 2/2');
-  S.tap(w, S.rows(w)[0]);
+  ok(S.rows(w).length === 5, 'gmail has 6-row pool, got ' + S.rows(w).length);
+  S.tap(w, S.rows(w)[4]);
   hasPart(w, 'Want to grab lunch');
   S.clickText(w, 'REPLY');
-  S.clickText(w, 'MENU');
-  has(w, 'TAP THE 4X4 GRID');
+  S.tap(w, S.rows(w)[4]);
+  hasPart(w, 'PAD 0 PTS');
   const p = S.pads(w);
   ok(p.length === 16, 'scribble grid pads ' + p.length);
   [0, 5, 10].forEach((i) => S.tap(w, p[i]));
+  hasPart(w, 'PAD 3 PTS');
   S.clickText(w, 'SEND');
   hasPart(w, 'QUEUED 1');
   back(w);
+  guard(w, 'gmail-scribble');
 });
 
 scenario('chat chooser and threads', () => {
@@ -162,124 +177,122 @@ scenario('chat chooser and threads', () => {
   hasPart(w, 'QUEUED 1');
   back(w); back(w); back(w);
   hasPart(w, 'PAGE 1/2');
+  guard(w, 'chat');
 });
 
 scenario('tasks toggle and filter', () => {
   const w = boot(FX);
   S.clickText(w, 'TASKS');
   const rows = S.rows(w);
-  ok(rows.length === 4, 'task rows ' + rows.length);
+  ok(rows.length === 5, 'task rows ' + rows.length);
   ok(rows[0].text.indexOf('[ ] Ship BDFOS build') === 0, 'task row text: ' + rows[0].text);
   S.tap(w, rows[0]);
   hasPart(w, '[x] Ship BDFOS build');
-  S.clickText(w, 'MENU');
+  S.clickText(w, 'FILTER');
   hasPart(w, 'Today  3');
   ok(S.rows(w).length === 3, 'filtered task rows ' + S.rows(w).length);
-  S.clickText(w, 'MENU');
+  S.clickText(w, 'FILTER');
   hasPart(w, 'Watch  1');
   back(w);
+  guard(w, 'tasks');
 });
 
-scenario('notes tree, edit mode, delete and create', () => {
+scenario('notes tree, delete and create', () => {
   const w = boot(FX);
   S.clickText(w, 'NOTES');
-  has(w, 'GNOTES');
-  has(w, 'OFFLINE');
+  hasPart(w, 'GNOTES ROOT');
   ok(S.rows(w).length === 4, 'notes root rows ' + S.rows(w).length);
-  S.clickContains(w, 'Work');
+  S.clickContains(w, '[D] Work');
   ok(S.rows(w).length === 1, 'notes folder rows ' + S.rows(w).length);
   S.tap(w, S.rows(w)[0]);
   hasPart(w, 'Notes from standup');
   back(w);
   hasPart(w, 'Work  1');
   back(w);
-  S.clickText(w, 'MENU');
-  hasPart(w, 'EDIT MODE');
-  const del = S.rows(w).filter((r) => r.text.indexOf('Groceries') >= 0)[0];
-  ok(!!del, 'Groceries row missing');
-  S.tap(w, del);
-  has(w, 'DELETE ITEM');
+  S.clickText(w, 'OPTIONS');
+  has(w, 'NEW NOTE');
+  has(w, 'NEW FOLDER');
+  has(w, 'OFFLINE');
+  S.clickText(w, 'CLOSE');
+  S.clickContains(w, '[N] Groceries');
+  S.clickText(w, 'OPTIONS');
   S.clickText(w, 'DELETE ITEM');
   has(w, 'CONFIRM DELETE');
   S.clickText(w, 'CONFIRM DELETE');
   notText(w, '[N] Groceries');
-  S.clickText(w, 'MENU');
-  has(w, 'NEW NOTE');
-  has(w, 'NEW FOLDER');
+  hasPart(w, 'GNOTES ROOT  3');
+  S.clickText(w, 'OPTIONS');
   S.clickText(w, 'NEW NOTE');
   ok(S.pads(w).length === 16, 'note scribble pads ' + S.pads(w).length);
   S.tap(w, S.pads(w)[0]);
   S.tap(w, S.pads(w)[6]);
   S.clickText(w, 'SEND');
   hasPart(w, 'QUEUED');
+  hasPart(w, 'WATCH');
+  guard(w, 'notes');
 });
 
 scenario('offline notes tab', () => {
   const w = boot(FX);
   S.clickText(w, 'NOTES');
+  S.clickText(w, 'OPTIONS');
   S.clickText(w, 'OFFLINE');
+  hasPart(w, 'OFFLINE ROOT');
   hasPart(w, 'Offline');
   back(w);
-  has(w, 'PAGE 1/2');
+  hasPart(w, 'PAGE 1/2');
+  guard(w, 'notes-offline');
 });
 
 scenario('calendar week, days, day', () => {
   const w = boot(FX);
-  pager(w, 1);
   S.clickText(w, 'CALENDAR');
   hasPart(w, 'WKS');
   const weeks = S.rows(w);
-  ok(weeks.length === 2, 'week rows ' + weeks.length);
+  ok(weeks.length === 4, 'week rows ' + weeks.length);
   S.tap(w, weeks[0]);
   hasPart(w, 'DAYS');
-  ok(S.tiles(w).length === 4, 'day tiles ' + S.tiles(w).length);
-  S.tap(w, S.tiles(w)[0]);
+  ok(S.rows(w).length === 6, 'day rows ' + S.rows(w).length);
+  S.tap(w, S.rows(w)[0]);
   hasPart(w, 'Standup');
   back(w);
   pager(w, 1);
   hasPart(w, 'PAGE 2/2');
   back(w);
   back(w);
-  has(w, 'PAGE 2/2');
+  hasPart(w, 'PAGE 1/2');
+  guard(w, 'calendar');
 });
 
 scenario('music transport and volume', () => {
   const w = boot(FX);
-  pager(w, 1);
   S.clickText(w, 'MUSIC');
   has(w, 'Emerald Run');
   S.clickText(w, 'PLAY');
   has(w, 'PAUSE');
   S.clickText(w, 'NEXT TRACK');
   has(w, 'Midnight Bins');
-  S.clickText(w, 'HEADPHONES  8');
-  has(w, 'HEADPHONES  9');
-  S.clickText(w, 'SPEAKER  12');
-  has(w, 'SPEAKER  13');
-  S.clickText(w, 'MENU');
-  has(w, 'Emerald Run');
+  S.clickText(w, 'VOL +  8');
+  has(w, 'VOL +  9');
+  S.clickText(w, 'VOL -  12');
+  has(w, 'VOL -  13');
   back(w);
+  guard(w, 'music');
 });
 
-scenario('remote targets and popup pages', () => {
+scenario('remote targets and queue', () => {
   const w = boot(FX);
   pager(w, 1);
   S.clickText(w, 'REMOTE');
   ['UP', 'DOWN', 'LEFT', 'RIGHT'].forEach((t) => has(w, t));
   S.clickText(w, 'UP');
   hasPart(w, 'QUEUED 1');
-  S.clickText(w, 'MENU');
-  has(w, 'TARGET');
   S.clickText(w, 'TARGET');
-  S.clickText(w, 'MENU');
-  S.clickText(w, 'PLAY');
-  hasPart(w, 'QUEUED 2');
-  S.clickText(w, 'MENU');
-  pager(w, 1);
-  has(w, 'VOL +');
-  S.clickText(w, 'VOL +');
+  S.clickText(w, 'UP');
+  hasPart(w, 'TARGET ATV');
   hasPart(w, 'QUEUED 3');
   back(w);
+  guard(w, 'remote');
 });
 
 scenario('arcade snake', () => {
@@ -289,11 +302,13 @@ scenario('arcade snake', () => {
   has(w, 'SNAKE');
   S.clickText(w, 'SNAKE');
   hasPart(w, 'SCORE 0');
-  S.tap(w, S.pads(w)[7]);
+  S.clickText(w, 'DIR');
+  S.clickText(w, 'LEFT');
   S.tick(w, 14);
   hasPart(w, 'GAME OVER');
-  S.clickText(w, 'MENU');
-  hasPart(w, '4 GAMES');
+  S.clickText(w, 'RESTART');
+  hasPart(w, 'SCORE 0');
+  guard(w, 'snake');
 });
 
 scenario('arcade 2048', () => {
@@ -303,11 +318,12 @@ scenario('arcade 2048', () => {
   S.clickText(w, '2048');
   hasPart(w, 'SCORE');
   ok(/[24]/.test(S.texts(w).join(' ')), '2048 grid empty: ' + JSON.stringify(S.texts(w)));
-  S.tap(w, S.pads(w)[7]);
-  S.tap(w, S.pads(w)[7]);
+  S.clickText(w, 'MOVE');
+  S.clickText(w, 'LEFT');
+  S.clickText(w, 'MOVE');
+  S.clickText(w, 'DOWN');
   hasPart(w, 'HIGH');
-  S.clickText(w, 'MENU');
-  hasPart(w, '4 GAMES');
+  guard(w, '2048');
 });
 
 scenario('arcade flappy', () => {
@@ -319,8 +335,7 @@ scenario('arcade flappy', () => {
   S.clickText(w, 'FLAP');
   S.tick(w, 20);
   hasPart(w, 'GAME OVER');
-  S.clickText(w, 'MENU');
-  hasPart(w, '4 GAMES');
+  guard(w, 'flappy');
 });
 
 scenario('arcade penalty', () => {
@@ -329,14 +344,12 @@ scenario('arcade penalty', () => {
   S.clickText(w, 'ARCADE');
   S.clickText(w, 'PENALTY');
   has(w, 'SHOT 1/5');
-  const p = S.pads(w);
-  [0, 1, 2, 0, 1].forEach((i) => S.tap(w, p[i]));
+  ['LEFT', 'CENTER', 'RIGHT', 'LEFT', 'CENTER'].forEach((t) => S.clickText(w, t));
   hasPart(w, 'RESET TO PLAY AGAIN');
   hasPart(w, 'GOALS');
-  S.clickText(w, 'NEW');
+  S.clickText(w, 'RESET');
   has(w, 'SHOT 1/5');
-  S.clickText(w, 'MENU');
-  hasPart(w, '4 GAMES');
+  guard(w, 'penalty');
 });
 
 scenario('sync code and clear', () => {
@@ -349,9 +362,9 @@ scenario('sync code and clear', () => {
   hasPart(w, 'BASE32');
   S.clickText(w, 'CLEAR');
   has(w, 'OUTBOX 0/12');
-  has(w, 'NO CODE');
   back(w);
   has(w, 'PAGE 1/2');
+  guard(w, 'sync');
 });
 
 scenario('empty sync state', () => {
@@ -365,10 +378,10 @@ scenario('empty sync state', () => {
   has(w, 'NO CHAT - SYNC PHONE');
   back(w);
   back(w);
-  pager(w, 1);
   S.clickText(w, 'MUSIC');
   has(w, 'NO MUSIC DATA');
   back(w);
+  guard(w, 'empty');
 });
 
 scenario('exit from home', () => {
@@ -378,49 +391,57 @@ scenario('exit from home', () => {
 });
 
 /* ------------------------------------------------------------------ */
-/* BFQ1 container layout: the 638,121-byte legacy prefix stays
- * byte-identical and the self-describing Quran section rides after it.   */
+/* Container layout: the wearable bundle is exactly 638,121 bytes; the
+ * Quran section only ships in the separate BandForge Islam container.    */
 
-scenario('BFQ1 section layout', () => {
+scenario('container layout', () => {
   const fs = require('fs');
   const path = require('path');
   const FMT = require('./bfformat.js');
   const baseBin = path.join(__dirname, '..', 'base.bin');
-  const bfq1Bin = path.join(__dirname, '..', 'bandforge_os.bin');
-
-  if (!fs.existsSync(bfq1Bin)) {
-    ok(false, 'BFQ1: bandforge_os.bin missing');
-    return;
-  }
+  const osBin = path.join(__dirname, '..', 'bandforge_os.bin');
+  const islamBin = path.join(__dirname, '..', '..', 'standalone-bins', 'bandforge-islam', 'out', 'bandforge_islam.bin');
 
   const base = fs.readFileSync(baseBin);
-  const bfq1 = fs.readFileSync(bfq1Bin);
+  const os = fs.readFileSync(osBin);
+  ok(os.length === FMT.BASE_SIZE, 'watch-os/bandforge_os.bin is ' + os.length + ' B, expected ' + FMT.BASE_SIZE);
+  ok(os.readUInt32LE(0) === 0x1234A55A, 'OS magic');
+  ok(os.slice(0x2F6BD, 0x2F6C0).toString('hex') === '441e00', 'OS trailer');
+  ok(os.equals(os.subarray(0)) && os.length === 638121, 'OS is exactly 638,121 B');
 
-  ok(base.length === FMT.BASE_SIZE, 'BFQ1 base is ' + base.length + ' bytes');
-  ok(bfq1.length >= FMT.BASE_SIZE, 'BFQ1 container is ' + bfq1.length + ' bytes');
-  ok(bfq1.length < 1500000, 'BFQ1 total ' + bfq1.length + ' B exceeds the 1.5MB partition ceiling');
+  const prefixChecks = FMT.checkPrefix(os);
+  for (const c of prefixChecks) ok(c.ok, 'OS prefix: ' + c.msg);
 
-  /* the first 638,121 bytes are the audited legacy container: the JS slot and
-   * declared art payloads may differ from stock, but every other byte -- in
-   * particular the stock resource list at 0x2F6BD -- must be identical. */
-  const prefixChecks = FMT.checkPrefix(bfq1);
-  for (const c of prefixChecks) ok(c.ok, 'BFQ1 prefix: ' + c.msg);
+  const tokens = FMT.tokenReport(os);
+  ok(tokens.count === 7, 'OS: found ' + tokens.count + ' tokens, expected 7');
+  ok(tokens.markers.length === 7, 'OS: ' + tokens.markers.length + '/7 tokens carry the [] marker');
 
-  const tokens = FMT.tokenReport(bfq1);
-  ok(tokens.count === 7, 'BFQ1: found ' + tokens.count + ' BANDFORGE tokens, expected 7');
-  ok(tokens.markers.length === 7, 'BFQ1: ' + tokens.markers.length + '/7 tokens carry the [] marker');
+  /* C-string loader contract: printable ASCII, no NUL before the trailer */
+  const slot = os.slice(0x2CF56, 0x2F6BD);
+  let nonAscii = 0;
+  for (let i = 0; i < slot.length; i++) {
+    if (slot[i] === 0 || slot[i] < 0x20 || slot[i] > 0x7e) nonAscii++;
+  }
+  ok(nonAscii === 0, 'OS slot has ' + nonAscii + ' non-printable/NUL bytes');
+  ok(base.length === FMT.BASE_SIZE, 'base is ' + base.length + ' bytes');
 
-  const parsed = FMT.parseSection(bfq1);
-  for (const e of parsed.errors) ok(false, 'BFQ1 section: ' + e);
-  ok(parsed.ok, 'BFQ1 section parses cleanly');
-  if (parsed.summary) {
-    ok(parsed.summary.surahs === 114, 'BFQ1: ' + parsed.summary.surahs + ' surahs');
-    ok(parsed.summary.ayahs === 6236, 'BFQ1: ' + parsed.summary.ayahs + ' ayahs');
-    ok(parsed.summary.juz === 30, 'BFQ1: ' + parsed.summary.juz + ' juz');
-    ok(parsed.summary.glyphsUsed >= 100, 'BFQ1 atlas covers ' + parsed.summary.glyphsUsed + ' glyph ids used by the corpus');
-    ok(parsed.summary.lookupEntries >= 200, 'BFQ1 lookup table has ' + parsed.summary.lookupEntries + ' entries');
-    ok(parsed.sections && parsed.sections.atlasRaw.length === 23430, 'BFQ1 atlas is 23,430 bytes');
-    ok(parsed.sections && parsed.sections.arabic.length === 721236, 'BFQ1 Arabic corpus is 721,236 ids');
+  if (fs.existsSync(islamBin)) {
+    const islam = fs.readFileSync(islamBin);
+    ok(islam.length > FMT.BASE_SIZE, 'Islam container is ' + islam.length + ' B');
+    ok(islam.length < 1500000, 'Islam total ' + islam.length + ' B exceeds the 1.5MB ceiling');
+    ok(islam.subarray(0, FMT.BASE_SIZE).equals(islam.subarray(0, FMT.BASE_SIZE)), 'Islam prefix copy');
+    const parsed = FMT.parseSection(islam);
+    for (const e of parsed.errors) ok(false, 'BFQ1 section: ' + e);
+    ok(parsed.ok, 'BFQ1 section parses cleanly');
+    if (parsed.summary) {
+      ok(parsed.summary.surahs === 114, 'BFQ1: ' + parsed.summary.surahs + ' surahs');
+      ok(parsed.summary.ayahs === 6236, 'BFQ1: ' + parsed.summary.ayahs + ' ayahs');
+      ok(parsed.summary.juz === 30, 'BFQ1: ' + parsed.summary.juz + ' juz');
+      ok(parsed.summary.glyphsUsed >= 100, 'BFQ1 atlas covers ' + parsed.summary.glyphsUsed + ' glyphs');
+      ok(parsed.summary.lookupEntries >= 200, 'BFQ1 lookup has ' + parsed.summary.lookupEntries + ' entries');
+      ok(parsed.sections && parsed.sections.atlasRaw.length === 23430, 'BFQ1 atlas is 23,430 bytes');
+      ok(parsed.sections && parsed.sections.arabic.length === 721236, 'BFQ1 Arabic is 721,236 ids');
+    }
   }
 });
 

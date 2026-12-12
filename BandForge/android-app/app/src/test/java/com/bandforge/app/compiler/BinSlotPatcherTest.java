@@ -108,6 +108,20 @@ public final class BinSlotPatcherTest {
     }
 
     @Test
+    public void patchPreservesThePackedLoader() {
+        byte[] base = syntheticContainer();
+        Map<String, String> payloads = new LinkedHashMap<>();
+        payloads.put(WatchTokens.CHAT, "[[[\"g1\",\"A\",\"B\",\"C\"]],[]]");
+        byte[] patched = BinSlotPatcher.INSTANCE.patch(base, payloads).getBytes();
+
+        String before = new String(base, BinSpec.JS_OFFSET, BinSpec.JS_SLOT, StandardCharsets.ISO_8859_1).trim();
+        String after = new String(patched, BinSpec.JS_OFFSET, BinSpec.JS_SLOT, StandardCharsets.ISO_8859_1).trim();
+        int loader = before.indexOf("eval(L(\"");
+        assertTrue(loader > 0);
+        assertEquals(before.substring(loader), after.substring(after.indexOf("eval(L(\"")));
+    }
+
+    @Test
     public void rejectsWrongMagic() {
         byte[] base = syntheticContainer();
         base[0] = 0x00;
@@ -143,6 +157,8 @@ public final class BinSlotPatcherTest {
             js.append("/*").append(TOKENS[i]).append("*/[]");
         }
         js.append(';');
+        /* the real slot keeps the packed Base85 loader after the data line */
+        js.append("function L(s){return s}eval(L(\"QUJD\"));");
         byte[] encoded = js.toString().getBytes(StandardCharsets.ISO_8859_1);
         System.arraycopy(encoded, 0, bin, BinSpec.JS_OFFSET, encoded.length);
         return bin;

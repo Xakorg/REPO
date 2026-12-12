@@ -206,16 +206,24 @@ if (fs.existsSync(path.join(web, 'app.js'))) {
 } else fail('web-store/public/app.js missing');
 
 /* 9. watch bins --------------------------------------------------------- */
-for (const b of ['watch-os/bandforge_os.bin', 'standalone-bins/clicker20/out/clicker20.bin', 'standalone-bins/salah-dublin/out/salah_dublin.bin']) {
+for (const b of ['watch-os/bandforge_os.bin', 'watch-os/hello_bfos.bin', 'standalone-bins/clicker20/out/clicker20.bin', 'standalone-bins/salah-dublin/out/salah_dublin.bin']) {
   const p = path.join(ROOT, b);
   if (!fs.existsSync(p)) { fail(b + ' missing'); continue; }
   const buf = fs.readFileSync(p);
   const magic = buf.readUInt32LE(0);
   const tr = [...buf.subarray(0x2F6BD, 0x2F6C0)].join(',');
-  const bfq1 = buf.length > 638121 && buf.subarray(638121, 638125).toString('latin1') === 'BFQ1';
-  if (magic === 0x1234A55A && tr === '68,30,0' && (buf.length === 638121 || bfq1)) pass(b + ' ' + buf.length + ' B / magic / trailer' + (bfq1 ? ' / BFQ1' : ''));
-  else fail(b + ' bad size/magic/trailer');
+  if (magic === 0x1234A55A && tr === '68,30,0' && buf.length === 638121) pass(b + ' ' + buf.length + ' B / magic / trailer');
+  else fail(b + ' bad size/magic/trailer (' + buf.length + ' B)');
 }
+
+/* the flashed asset must be byte-identical to the audited watch bin */
+const flashed = path.join(ROOT, 'android-app', 'app', 'src', 'main', 'assets', 'bandforge_os.bin');
+const source = path.join(ROOT, 'watch-os', 'bandforge_os.bin');
+if (fs.existsSync(flashed) && fs.existsSync(source)) {
+  fs.readFileSync(flashed).equals(fs.readFileSync(source))
+    ? pass('Android asset matches watch-os/bandforge_os.bin')
+    : fail('Android asset differs from watch-os/bandforge_os.bin');
+} else fail('Android bandforge_os.bin asset missing');
 
 const failed = results.filter((r) => r[0] === 'FAIL').length;
 for (const [k, m] of results) console.log(k + '  ' + m);

@@ -14,12 +14,13 @@ class SlotCapacityException(message: String) : IllegalArgumentException(message)
  *
  *     var GA=/*BANDFORGE_GMAIL_JSON*/[],GC=/*BANDFORGE_CHAT_JSON*/[], ...
  *
- * [patch] replaces only the `[]` payload after each marker, never the marker itself, never the
- * Base85/LZSS eval region that precedes the slot, and never a byte outside
- * 0x2CF56..0x2F6BD. The remainder of the slot is padded with 0x20. Both layouts keep their
- * exact size: a legacy bundle stays exactly 638,121 bytes, and a BFOS container keeps its
- * 638,121-byte base prefix plus the appended BFQ1 section byte-for-byte (the patcher copies
- * the whole base and writes only the JS slot, so the appended section is preserved). The
+ * [patch] replaces only the `[]` payload after each marker, never the marker itself, and never a
+ * byte outside 0x2CF56..0x2F6BD. Because the seven declarations sit on the first line, the
+ * Base85/LZSS loader that follows is shifted inside the rewritten slot buffer and is asserted
+ * byte-identical after patching. The remainder of the slot is padded with 0x20. Both layouts
+ * keep their exact size: the shipped bundle stays exactly 638,121 bytes, and an Islam container
+ * keeps its 638,121-byte base prefix plus the appended BFQ1 section byte-for-byte (the patcher
+ * copies the whole base and writes only the JS slot, so the appended section is preserved). The
  * result is asserted identical to the base outside the slot, with magic 0x1234A55A and
  * trailer 44 1E 00 intact.
  *
@@ -77,6 +78,15 @@ object BinSlotPatcher {
         }
         if (encoded.any { it < 0x20 }) {
             throw IllegalArgumentException("JS payload contains control bytes")
+        }
+
+        /* the packed Base85 loader must survive splicing untouched */
+        val original = String(slot, Charsets.ISO_8859_1).trimEnd(' ')
+        val patchedText = String(encoded, Charsets.ISO_8859_1)
+        val baseLoaderAt = original.indexOf(LOADER)
+        val patchedLoaderAt = patchedText.indexOf(LOADER)
+        if (baseLoaderAt < 0 || patchedLoaderAt < 0 || !original.regionMatches(baseLoaderAt, patchedText, patchedLoaderAt, original.length - baseLoaderAt)) {
+            throw IllegalStateException("JS patch corrupted the packed loader")
         }
 
         val patched = base.copyOf()
@@ -144,6 +154,7 @@ object BinSlotPatcher {
     }
 
     private const val BASE_SIZE_LIMIT: Int = MiBand8Support.BFQ_PARTITION_CEILING
+    private const val LOADER: String = "eval(L(\""
 
     private fun usedBytes(bytes: ByteArray): Int {
         var last = -1

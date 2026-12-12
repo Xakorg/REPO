@@ -27,7 +27,6 @@ const JS_OFF = 0x2CF56;
 const TRAILER = 0x2F6BD;
 const PREVIEW = 0x8C04C;
 const TOKENS = ['GMAIL', 'CHAT', 'TASKS', 'NOTES', 'CAL', 'MUSIC', 'DRAFT'];
-const BFQ1_PACK = path.join(__dirname, 'quran', 'quran_pack.bin');
 
 function fail(msg) {
   console.error('FAIL ' + msg);
@@ -120,33 +119,31 @@ function main() {
   fs.writeFileSync(STRICT_OUT, strict);
   fs.writeFileSync(path.join(__dirname, 'src', 'assembled.js'), assembled.final);
 
-  /* BFQ1 container: legacy 638,121-byte base prefix + appended Quran section */
-  if (fs.existsSync(BFQ1_PACK)) {
-    const section = fs.readFileSync(BFQ1_PACK);
-    if (section.slice(0, 4).toString('ascii') !== 'BFQ1') {
-      fail('quran_pack.bin is not a BFQ1 section');
-    }
-    const bfq1 = Buffer.concat([buf, section]);
-    fs.writeFileSync(OUT, bfq1);
-    fs.mkdirSync(path.dirname(ANDROID), { recursive: true });
-    fs.writeFileSync(ANDROID, bfq1);
-    console.log('\nJS ' + assembled.sizes.final + '/' + SLOT + ' (headroom ' + assembled.sizes.headroom + ')');
-    console.log('legacy bin ' + buf.length + ' B (strict trailer identical)');
-    console.log('BFQ1 bin   ' + bfq1.length + ' B (638,121 base + ' + section.length + ' section, < 1.5MB partition ceiling)');
-    console.log('wrote watch-os/bandforge_os.bin (BFQ1, ' + bfq1.length + ' B)');
-    console.log('wrote watch-os/bandforge_os_strict.bin (legacy, ' + strict.length + ' B)');
-    console.log('wrote android-app/app/src/main/assets/bandforge_os.bin (BFQ1, ' + bfq1.length + ' B)');
-  } else {
-    fs.writeFileSync(OUT, buf);
-    fs.mkdirSync(path.dirname(ANDROID), { recursive: true });
-    fs.writeFileSync(ANDROID, buf);
-    console.log('\nJS ' + assembled.sizes.final + '/' + SLOT + ' (headroom ' + assembled.sizes.headroom + ')');
-    console.log('bin ' + buf.length + ' magic 0x' + buf.readUInt32LE(0).toString(16).toUpperCase() +
-      ' trailer ' + buf.slice(TRAILER, TRAILER + 3).toString('hex'));
-    console.log('wrote watch-os/bandforge_os.bin');
-    console.log('wrote watch-os/bandforge_os_strict.bin');
-    console.log('wrote android-app/app/src/main/assets/bandforge_os.bin');
-  }
+  /* The watch-wearable container is exactly 638,121 bytes: the Mi Band 8
+   * watchface partition is sized for the stock bundle, and uploading a larger
+   * (BFQ1-extended) file makes Vela reboot on launch. The Quran section ships
+   * only in the separate BandForge Islam container. */
+  fs.writeFileSync(OUT, buf);
+  fs.mkdirSync(path.dirname(ANDROID), { recursive: true });
+  fs.writeFileSync(ANDROID, buf);
+
+  /* minimal four-widget sanity container: proves the upload path and the
+   * C-string slot contract on real hardware before flashing the launcher */
+  const helloAsm = assemble(path.join(__dirname, 'src', 'hello_bfos.js'));
+  if (helloAsm.sizes.final > SLOT) fail('hello JS final ' + helloAsm.sizes.final + ' exceeds slot');
+  const hello = Buffer.from(base);
+  Buffer.from(helloAsm.final, 'ascii').copy(hello, JS_OFF);
+  hello.fill(0x20, JS_OFF + helloAsm.sizes.final, JS_OFF + SLOT);
+  audit(hello, helloAsm, base, true);
+  fs.writeFileSync(path.join(__dirname, 'hello_bfos.bin'), hello);
+
+  console.log('\nJS ' + assembled.sizes.final + '/' + SLOT + ' (headroom ' + assembled.sizes.headroom + ')');
+  console.log('bin ' + buf.length + ' B magic 0x' + buf.readUInt32LE(0).toString(16).toUpperCase() +
+    ' trailer ' + buf.slice(TRAILER, TRAILER + 3).toString('hex'));
+  console.log('wrote watch-os/bandforge_os.bin (' + buf.length + ' B, exact stock size)');
+  console.log('wrote watch-os/bandforge_os_strict.bin (legacy, ' + strict.length + ' B)');
+  console.log('wrote watch-os/hello_bfos.bin (' + hello.length + ' B, ' + helloAsm.sizes.final + ' B JS, 4 widgets)');
+  console.log('wrote android-app/app/src/main/assets/bandforge_os.bin (' + buf.length + ' B)');
 }
 
 if (require.main === module) main();

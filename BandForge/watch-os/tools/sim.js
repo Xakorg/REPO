@@ -133,7 +133,7 @@ function labelTexts(w) {
 }
 
 function rows(w) {
-  return clickable(w).filter((o) => o.kind === 'label' && o.text !== '' && o.y >= 140 && o.y <= 300 && o.w >= 120).sort((a, b) => a.y - b.y || a.x - b.x);
+  return clickable(w).filter((o) => o.kind === 'label' && o.text !== '' && o.y >= 90 && o.y <= 320 && o.w >= 120).sort((a, b) => a.y - b.y || a.x - b.x);
 }
 
 function tiles(w) {
