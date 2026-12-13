@@ -537,10 +537,10 @@ class DefaultBandForgeRepository(
                     }
                 } else {
                     val bytes = downloadBytes(item.binUrl)
-                    val problems = MiBand8Support.validate(bytes)
+                    val problems = MiBand8Support.validateExternal(bytes)
                     if (problems.isNotEmpty()) {
                         throw IllegalArgumentException(
-                            "Downloaded container rejected: ${problems.joinToString("; ")}"
+                            "Downloaded .bin rejected: ${problems.joinToString("; ")}"
                         )
                     }
                     flashBandBin(bytes, onProgress).getOrThrow()
@@ -569,9 +569,9 @@ class DefaultBandForgeRepository(
             runCatching {
                 val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: throw IllegalArgumentException("Could not read $uri")
-                val problems = MiBand8Support.validate(bytes)
+                val problems = MiBand8Support.validateExternal(bytes)
                 if (problems.isNotEmpty()) {
-                    throw IllegalArgumentException("Invalid container: ${problems.joinToString("; ")}")
+                    throw IllegalArgumentException("Invalid .bin: ${problems.joinToString("; ")}")
                 }
                 flashBandBin(bytes, onProgress).getOrThrow()
             }
@@ -861,7 +861,8 @@ class DefaultBandForgeRepository(
     override suspend fun flashBandBin(bytes: ByteArray, onProgress: (Float) -> Unit): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val problems = MiBand8Support.validate(bytes)
+                /* raw external flash: only size + magic, no OS patching or JS checks */
+                val problems = MiBand8Support.validateExternal(bytes)
                 if (problems.isNotEmpty()) {
                     throw IllegalArgumentException("Container rejected: ${problems.joinToString("; ")}")
                 }

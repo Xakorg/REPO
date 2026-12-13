@@ -33,6 +33,10 @@ object MiBand8Support {
     const val BFQ_HEADER_BYTES: Int = 80
     const val BFQ_VERSION: Int = 1
 
+    /** External watchface/mini-app sideload window (local .bin, BandBBS, AmazfitWatchFaces). */
+    const val EXTERNAL_MIN_BYTES: Int = 1_024
+    const val EXTERNAL_MAX_BYTES: Int = 2_000_000
+
     enum class Layout { LEGACY, BFQ1, INVALID }
 
     data class Bfq1Section(
@@ -133,6 +137,37 @@ object MiBand8Support {
     }
 
     fun isContainer(bytes: ByteArray): Boolean = validate(bytes).isEmpty()
+
+    /**
+     * Loose validator for third-party watchfaces and mini-apps (local .bin,
+     * BandBBS, AmazfitWatchFaces). These containers are opaque payloads: the
+     * only contract is the size window and the little-endian Mi Band 8 magic.
+     *
+     * BandForge OS JSON patching and the strict 0x20-0x7E JS-slot audit are
+     * deliberately NOT applied here, so newlines (0x0A), carriage returns
+     * (0x0D), tabs (0x09), NUL terminators and arbitrary watchface layouts
+     * are flashed byte-for-byte.
+     */
+    fun validateExternal(bytes: ByteArray): List<String> {
+        val problems = ArrayList<String>()
+        if (bytes.size < EXTERNAL_MIN_BYTES) {
+            problems.add("size ${bytes.size} is below the $EXTERNAL_MIN_BYTES-byte minimum")
+        }
+        if (bytes.size > EXTERNAL_MAX_BYTES) {
+            problems.add("size ${bytes.size} exceeds the $EXTERNAL_MAX_BYTES-byte maximum")
+        }
+        if (bytes.size < 4) {
+            problems.add("file shorter than magic header")
+            return problems
+        }
+        val magic = readUInt32Le(bytes, 0)
+        if (magic != (BinSpec.MAGIC.toLong() and 0xFFFFFFFFL)) {
+            problems.add("magic ${java.lang.Long.toHexString(magic)} != 1234a55a")
+        }
+        return problems
+    }
+
+    fun isExternalContainer(bytes: ByteArray): Boolean = validateExternal(bytes).isEmpty()
 
     fun layoutOf(bytes: ByteArray): Layout = when {
         !isContainer(bytes) -> Layout.INVALID

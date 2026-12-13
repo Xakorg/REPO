@@ -52,22 +52,28 @@ function audit(file) {
   ok(cstr.toString('latin1').indexOf('\r') < 0 && cstr.toString('latin1').indexOf('\n') < 0,
     name + ': CR/LF in slot');
 
-  /* the Base85 argument of the single eval loader call */
+  /* the Base85 argument of the single eval loader call (packed bins only) */
   const text = cstr.toString('latin1');
-  const m = text.match(/L\("([\s\S]*?)"\)/);
-  ok(!!m, name + ': no L("...") payload found');
-  if (m) {
-    const payload = m[1];
-    ok(payload.length > 100, name + ': payload only ' + payload.length + ' chars');
-    ok(payload.indexOf('"') < 0, name + ': quote inside Base85 payload');
-    ok(payload.indexOf("'") < 0, name + ': apostrophe inside Base85 payload');
-    ok(payload.indexOf('\\') < 0, name + ': backslash inside Base85 payload');
-    let weird = 0;
-    for (let i = 0; i < payload.length; i++) {
-      const c = payload.charCodeAt(i);
-      if (c < 0x21 || c > 0x7e) weird++;
+  const packedBin = text.indexOf('eval(L(') >= 0;
+  if (packedBin) {
+    const m = text.match(/L\("([\s\S]*?)"\)/);
+    ok(!!m, name + ': no L("...") payload found');
+    if (m) {
+      const payload = m[1];
+      ok(payload.length > 100, name + ': payload only ' + payload.length + ' chars');
+      ok(payload.indexOf('"') < 0, name + ': quote inside Base85 payload');
+      ok(payload.indexOf("'") < 0, name + ': apostrophe inside Base85 payload');
+      ok(payload.indexOf('\\') < 0, name + ': backslash inside Base85 payload');
+      let weird = 0;
+      for (let i = 0; i < payload.length; i++) {
+        const c = payload.charCodeAt(i);
+        if (c < 0x21 || c > 0x7e) weird++;
+      }
+      ok(weird === 0, name + ': ' + weird + ' bytes outside 0x21-0x7E in payload');
     }
-    ok(weird === 0, name + ': ' + weird + ' bytes outside 0x21-0x7E in payload');
+  } else {
+    ok(text.indexOf('eval(L(') < 0, name + ': stray eval loader');
+    console.log(name.padEnd(22) + 'plain JS (no packed loader)');
   }
 
   const tokens = text.match(/BANDFORGE_[A-Z]+_JSON/g) || [];

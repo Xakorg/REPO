@@ -127,22 +127,30 @@ function main() {
   fs.mkdirSync(path.dirname(ANDROID), { recursive: true });
   fs.writeFileSync(ANDROID, buf);
 
-  /* minimal four-widget sanity container: proves the upload path and the
-   * C-string slot contract on real hardware before flashing the launcher */
-  const helloAsm = assemble(path.join(__dirname, 'src', 'hello_bfos.js'));
-  if (helloAsm.sizes.final > SLOT) fail('hello JS final ' + helloAsm.sizes.final + ' exceeds slot');
-  const hello = Buffer.from(base);
-  Buffer.from(helloAsm.final, 'ascii').copy(hello, JS_OFF);
-  hello.fill(0x20, JS_OFF + helloAsm.sizes.final, JS_OFF + SLOT);
-  audit(hello, helloAsm, base, true);
-  fs.writeFileSync(path.join(__dirname, 'hello_bfos.bin'), hello);
+  /* minimal four-widget sanity container + label-tap probe: plain minified
+   * JS like the stock slot (no eval/Base85 loader), so they isolate widget
+   * and tap-API faults from the packed-loader path on real hardware */
+  const probes = [
+    ['hello_bfos.js', 'hello_bfos.bin', '4 widgets, image tap + back'],
+    ['tap_label.js', 'tap_label.bin', '4 widgets, label taps']
+  ];
+  for (const [srcName, outName, label] of probes) {
+    const asm = assemble(path.join(__dirname, 'src', srcName), { plain: true });
+    if (asm.sizes.final > SLOT) fail(srcName + ' final ' + asm.sizes.final + ' exceeds slot');
+    const bin = Buffer.from(base);
+    Buffer.from(asm.final, 'ascii').copy(bin, JS_OFF);
+    bin.fill(0x20, JS_OFF + asm.sizes.final, JS_OFF + SLOT);
+    audit(bin, asm, base, true);
+    fs.writeFileSync(path.join(__dirname, outName), bin);
+    console.log('wrote watch-os/' + outName + ' (' + bin.length + ' B, ' + asm.sizes.final +
+      ' B plain JS, ' + label + ')');
+  }
 
   console.log('\nJS ' + assembled.sizes.final + '/' + SLOT + ' (headroom ' + assembled.sizes.headroom + ')');
   console.log('bin ' + buf.length + ' B magic 0x' + buf.readUInt32LE(0).toString(16).toUpperCase() +
     ' trailer ' + buf.slice(TRAILER, TRAILER + 3).toString('hex'));
   console.log('wrote watch-os/bandforge_os.bin (' + buf.length + ' B, exact stock size)');
   console.log('wrote watch-os/bandforge_os_strict.bin (legacy, ' + strict.length + ' B)');
-  console.log('wrote watch-os/hello_bfos.bin (' + hello.length + ' B, ' + helloAsm.sizes.final + ' B JS, 4 widgets)');
   console.log('wrote android-app/app/src/main/assets/bandforge_os.bin (' + buf.length + ' B)');
 }
 

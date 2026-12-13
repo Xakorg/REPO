@@ -238,7 +238,7 @@ fun AppsHubScreen(repository: DefaultBandForgeRepository) {
                         }
                         val bytes = bytesResult.getOrNull()
                         if (bytes != null) {
-                            val problems = MiBand8Support.validate(bytes)
+                            val problems = MiBand8Support.validateExternal(bytes)
                             if (problems.isEmpty()) {
                                 val flashResult = repository.flashBandBin(bytes) { p -> amazProgress = p }
                                 amazMessage = flashResult.fold(
@@ -246,7 +246,7 @@ fun AppsHubScreen(repository: DefaultBandForgeRepository) {
                                     onFailure = { it.message ?: "Flash failed" }
                                 )
                             } else {
-                                amazMessage = "Container rejected: ${problems.joinToString("; ")}"
+                                amazMessage = ".bin rejected: ${problems.joinToString("; ")}"
                             }
                         } else {
                             amazMessage = bytesResult.exceptionOrNull()?.message ?: "Download failed"

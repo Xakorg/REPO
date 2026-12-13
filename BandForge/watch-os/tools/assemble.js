@@ -11,7 +11,7 @@ const LB = 4;
 const SLOT = 10087;
 const SRC = path.join(__dirname, '..', 'src', 'bandforge_os.js');
 
-function assemble(srcFile) {
+function assemble(srcFile, opts) {
   const src = fs.readFileSync(srcFile || SRC, 'utf8');
   const lines = src.split(/\r?\n/);
   const tokenLine = lines.filter((l) => l.indexOf('BANDFORGE_') >= 0).join('').trim();
@@ -31,6 +31,27 @@ function assemble(srcFile) {
     output: { ascii_only: true, comments: false }
   });
   if (r.error) throw r.error;
+
+  /* plain mode: a single minified line, exactly like the stock slot, so a
+   * diagnostic app can run without the eval/Base85 loader */
+  if (opts && opts.plain) {
+    const final = tokenLine + r.code;
+    return {
+      final,
+      tokenLine,
+      loader: '',
+      tail: '',
+      b85: '',
+      minified: r.code,
+      packed: Buffer.alloc(0),
+      sizes: {
+        tokens: tokenLine.length,
+        minified: r.code.length,
+        final: final.length,
+        headroom: SLOT - final.length
+      }
+    };
+  }
 
   const packed = Z.parse(r.code, DB, LB, 256);
   const b85 = Z.encode85(packed);

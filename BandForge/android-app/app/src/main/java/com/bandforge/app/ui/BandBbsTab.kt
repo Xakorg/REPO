@@ -117,7 +117,7 @@ fun BandBbsTab(repository: DefaultBandForgeRepository) {
                                     }
                                     val bytes = result.getOrNull()
                                     if (bytes != null) {
-                                        val problems = MiBand8Support.validate(bytes)
+                                        val problems = MiBand8Support.validateExternal(bytes)
                                         if (problems.isEmpty()) {
                                             lastDownload = target.substringAfterLast("/")
                                             val flash = repository.flashBandBin(bytes) { }
@@ -126,7 +126,7 @@ fun BandBbsTab(repository: DefaultBandForgeRepository) {
                                                 onFailure = { it.message ?: "Flash failed" }
                                             )
                                         } else {
-                                            message = "Rejected (invalid Band 8 container): ${problems.joinToString("; ")}"
+                                            message = "Rejected .bin: ${problems.joinToString("; ")}"
                                         }
                                     } else {
                                         message = result.exceptionOrNull()?.message ?: "Download failed"

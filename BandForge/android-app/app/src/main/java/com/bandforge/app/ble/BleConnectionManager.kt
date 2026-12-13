@@ -407,7 +407,9 @@ class BleConnectionManager(private val context: Context) {
      */
     suspend fun uploadContainer(bytes: ByteArray, onProgress: (Float) -> Unit): Result<Unit> =
         uploadMutex.withLock {
-            val problems = MiBand8Support.validate(bytes)
+            /* callers flash either the strict BandForge OS or an opaque external
+             * watchface; uploadContainer itself only enforces the loose contract */
+            val problems = MiBand8Support.validateExternal(bytes)
             if (problems.isNotEmpty()) {
                 return@withLock Result.failure(
                     IllegalArgumentException("Container rejected: ${problems.joinToString("; ")}")

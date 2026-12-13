@@ -23,7 +23,7 @@ import java.util.zip.ZipInputStream
  */
 class BandBbsDownloader {
 
-    private val MAX_TOTAL = BinSpec.MAX_CONTAINER_BYTES
+    private val MAX_TOTAL = MiBand8Support.EXTERNAL_MAX_BYTES
 
     /**
      * Downloads a container (.bin or .zip containing .bin) from BandBBS.
@@ -69,7 +69,7 @@ class BandBbsDownloader {
             while (entry != null) {
                 if (!entry.isDirectory && entry.name.endsWith(".bin", ignoreCase = true)) {
                     val candidate = readFullyBytes(zipInput)
-                    if (candidate.size <= MAX_TOTAL && MiBand8Support.validate(candidate).isEmpty()) {
+                    if (candidate.size <= MAX_TOTAL && MiBand8Support.validateExternal(candidate).isEmpty()) {
                         return candidate
                     }
                 }
@@ -85,9 +85,9 @@ class BandBbsDownloader {
         if (bytes.size > MAX_TOTAL) {
             throw IllegalStateException("Container exceeds ${BinSpec.MAX_CONTAINER_BYTES} byte cap")
         }
-        val problems = MiBand8Support.validate(bytes)
+        val problems = MiBand8Support.validateExternal(bytes)
         if (problems.isNotEmpty()) {
-            throw IllegalStateException("BandBBS download rejected: ${problems.joinToString("; ")}")
+            throw IllegalStateException("BandBBS .bin rejected: ${problems.joinToString("; ")}")
         }
         return bytes
     }
