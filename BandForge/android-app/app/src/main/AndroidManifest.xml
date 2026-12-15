@@ -27,6 +27,10 @@
     <queries>
         <package android:name="com.xiaomi.hm.health" />
         <package android:name="nodomain.freeyourgadget.gadgetbridge" />
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
     </queries>
 
     <application

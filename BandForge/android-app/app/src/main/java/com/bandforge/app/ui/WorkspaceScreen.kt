@@ -51,6 +51,7 @@ private enum class WorkspaceOverlay(
     val subtitle: String
 ) {
     STORE("Watchfaces & store", "BandForge Store, AmazfitWatchFaces, BandBBS"),
+    NOTIFY_APPS("Notification apps", "Allow, silence or block any installed app"),
     SETTINGS("Settings & sync", "Weather, calendar, API server and backup"),
     AUTOMATE("Automations", "Gestures, webhooks, keywords and MQTT")
 }
@@ -120,6 +121,7 @@ fun WorkspaceScreen(
         ) {
             when {
                 overlay == WorkspaceOverlay.STORE -> AppsHubScreen(repository)
+                overlay == WorkspaceOverlay.NOTIFY_APPS -> NotificationAppsScreen(repository)
                 overlay == WorkspaceOverlay.SETTINGS -> SyncAndSettingsScreen(repository)
                 overlay == WorkspaceOverlay.AUTOMATE -> AutomateScreen(repository)
                 currentTab == WorkspaceTab.HOME -> HomeDashboardScreen(repository)
@@ -127,7 +129,10 @@ fun WorkspaceScreen(
                     repository = repository,
                     onOpenStore = { overlay = WorkspaceOverlay.STORE }
                 )
-                currentTab == WorkspaceTab.NOTIFY -> NotifyAndMailScreen(repository)
+                currentTab == WorkspaceTab.NOTIFY -> NotifyAndMailScreen(
+                    repository = repository,
+                    onOpenAppRules = { overlay = WorkspaceOverlay.NOTIFY_APPS }
+                )
                 currentTab == WorkspaceTab.ACTIVITY -> ActivityScreen(repository)
                 else -> AccountScreen(
                     repository = repository,

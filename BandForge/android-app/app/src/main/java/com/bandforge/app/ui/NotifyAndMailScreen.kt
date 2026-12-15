@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
@@ -40,7 +41,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.bandforge.app.data.DefaultBandForgeRepository
 import com.bandforge.app.input.WatchInputSanitizer
+import com.bandforge.app.model.BandForgeSettings
 import com.bandforge.app.model.Note
+import com.bandforge.app.model.NotificationMode
 import com.bandforge.app.notify.VibrationStudioStore
 import com.bandforge.app.ui.components.ActionButton
 import com.bandforge.app.ui.components.BandForgeCard
@@ -54,7 +57,10 @@ import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.launch
 
 @Composable
-fun NotifyAndMailScreen(repository: DefaultBandForgeRepository) {
+fun NotifyAndMailScreen(
+    repository: DefaultBandForgeRepository,
+    onOpenAppRules: () -> Unit = {}
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by repository.settings.collectAsState()
@@ -96,6 +102,8 @@ fun NotifyAndMailScreen(repository: DefaultBandForgeRepository) {
         GoogleSignInCard(repository = repository)
 
         BandNotificationCard(repository = repository, onStatus = { status = it })
+
+        NotificationRulesCard(settings = settings, onOpen = onOpenAppRules)
 
         BandForgeCard(padding = 16.dp) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -362,6 +370,39 @@ private fun BandNotificationCard(
                         repository.saveSettings(settings.copy(notificationVibration = enabled))
                     }
                 }
+            )
+        }
+    }
+}
+
+/** Entry point to the full installed-app rule editor. */
+@Composable
+private fun NotificationRulesCard(
+    settings: BandForgeSettings,
+    onOpen: () -> Unit
+) {
+    val blocked = settings.notificationRules.count { it.mode == NotificationMode.BLOCK }
+    val silent = settings.notificationRules.count { it.mode == NotificationMode.SILENT }
+    BandForgeCard(padding = 16.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionHeader(
+                title = "Per-app rules",
+                subtitle = if (settings.allAppsByDefault) {
+                    "All apps allowed by default"
+                } else {
+                    "New apps blocked by default"
+                }
+            )
+            Text(
+                text = "$blocked blocked • $silent silent • tune any installed app",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary
+            )
+            ActionButton(
+                text = "Choose apps",
+                icon = Icons.Filled.Tune,
+                filled = false,
+                onClick = onOpen
             )
         }
     }

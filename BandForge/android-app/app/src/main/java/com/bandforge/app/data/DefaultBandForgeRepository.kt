@@ -483,6 +483,13 @@ class DefaultBandForgeRepository(
         }
     }
 
+    override suspend fun stopBandCall(): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            log("Stopping band call banner")
+            ble.stopIncomingCall().getOrThrow()
+        }
+    }
+
     override suspend fun saveSettings(newSettings: BandForgeSettings): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             prefs.saveSettings(newSettings)

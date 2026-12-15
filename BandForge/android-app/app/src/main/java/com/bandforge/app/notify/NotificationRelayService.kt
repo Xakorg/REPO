@@ -70,6 +70,13 @@ class NotificationRelayService : NotificationListenerService() {
         if (sender.isBlank() && body.isBlank()) return
 
         val isCall = notification.category == Notification.CATEGORY_CALL
+        // Ongoing/media notifications are noise on a wrist: media controls live in
+        // the Music app and foreground services keep their own UI on the phone.
+        if (!isCall) {
+            if (notification.flags and Notification.FLAG_ONGOING_EVENT != 0) return
+            if (notification.flags and Notification.FLAG_FOREGROUND_SERVICE != 0) return
+            if (notification.category == Notification.CATEGORY_TRANSPORT) return
+        }
 
         scope.launch {
             if (isCall) {
@@ -129,7 +136,13 @@ class NotificationRelayService : NotificationListenerService() {
         val removed = sbn ?: return
         if (removed.packageName == packageName) return
         val repository = (applicationContext as BandForgeApp).repository
+        val wasCall = removed.notification?.category == Notification.CATEGORY_CALL
         scope.launch {
+            if (wasCall) {
+                // Answered, declined or missed: the band must stop ringing the
+                // "phone" call identity, which is separate from the app's own id.
+                repository.stopBandCall()
+            }
             repository.dismissBandNotification(removed.id, removed.packageName, removed.key.orEmpty())
         }
     }

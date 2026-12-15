@@ -101,6 +101,8 @@ interface BandForgeRepository {
     suspend fun sendTestNotification(): Result<Unit>
     suspend fun sendTestCall(): Result<Unit>
     suspend fun stopTestCall(): Result<Unit>
+    /** Stops a ringing call banner that came from a real phone notification. */
+    suspend fun stopBandCall(): Result<Unit>
     suspend fun saveSettings(settings: BandForgeSettings): Result<Unit>
     suspend fun setDnd(enabled: Boolean): Result<Unit>
     suspend fun startPowerNap(minutes: Int): Result<Unit>
