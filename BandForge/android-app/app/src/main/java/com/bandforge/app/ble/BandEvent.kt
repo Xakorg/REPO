@@ -10,9 +10,21 @@ sealed interface BandEvent {
     data class GestureDetected(val gesture: String, val atMs: Long) : BandEvent
     data class NotificationDismissed(
         val packageName: String,
-        val title: String,
+        val key: String,
+        val id: Int,
         val atMs: Long
     ) : BandEvent
+
+    /** Band-side call UI action: the user rejected or ignored a ringing call. */
+    data class CallAction(val action: String) : BandEvent {
+        companion object {
+            const val REJECT = "reject"
+            const val IGNORE = "ignore"
+        }
+    }
+
+    /** Band-side "open on phone" tap for a mirrored notification. */
+    data class OpenOnPhone(val packageName: String, val id: Int) : BandEvent
 
     data class OutboxCode(val code: String, val atMs: Long) : BandEvent
     data class HeartRateSample(val bpm: Int, val atMs: Long) : BandEvent

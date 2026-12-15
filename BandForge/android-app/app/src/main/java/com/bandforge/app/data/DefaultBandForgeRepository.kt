@@ -1,5 +1,6 @@
 package com.bandforge.app.data
 
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -15,6 +16,7 @@ import com.bandforge.app.ble.ConnectionUiState
 import com.bandforge.app.ble.ScannedBand
 import com.bandforge.app.ble.MiBand8Support
 import com.bandforge.app.ble.MiFitnessLogParser
+import com.bandforge.app.ble.MiWearNotification
 import com.bandforge.app.compiler.WatchData
 import com.bandforge.app.compiler.WatchDataPacker
 import com.bandforge.app.core.*
@@ -167,6 +169,9 @@ class DefaultBandForgeRepository(
                     is BandEvent.OutboxCode -> drainOutbox(event.code).onSuccess { count ->
                         if (count > 0) log("Drained $count outbox items")
                     }
+                    is BandEvent.NotificationDismissed -> handleBandDismiss(event)
+                    is BandEvent.CallAction -> log("Band call action: ${event.action}")
+                    is BandEvent.OpenOnPhone -> handleOpenOnPhone(event)
                     is BandEvent.Log -> log(event.message)
                     is BandEvent.HeartRateSample -> bandStatus.update { it.copy(lastSeenMs = event.atMs) }
                     is BandEvent.Battery -> bandStatus.update { it.copy(batteryPercent = event.percent) }
@@ -287,6 +292,31 @@ class DefaultBandForgeRepository(
         scope.launch { testWebhook(gesture) }
     }
 
+    /**
+     * The band shade dismissed a mirrored notification: clear it on the phone too so
+     * both surfaces stay in sync. Falls back silently when the id is unknown.
+     */
+    private fun handleBandDismiss(event: BandEvent.NotificationDismissed) {
+        log("Band dismissed ${event.packageName}#${event.id}")
+        runCatching {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.cancel(event.id)
+        }.onFailure { log("Phone-side cancel failed: ${it.message}") }
+    }
+
+    /** The band asked to open a mirrored notification's app on the phone. */
+    private fun handleOpenOnPhone(event: BandEvent.OpenOnPhone) {
+        log("Band requested open-on-phone for ${event.packageName}#${event.id}")
+        val intent = context.packageManager.getLaunchIntentForPackage(event.packageName)
+        if (intent == null) {
+            log("No launch intent for ${event.packageName}")
+            return
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(intent) }
+            .onFailure { log("Open-on-phone failed: ${it.message}") }
+    }
+
     /* ------------------------------------------------------------------ onboarding + band */
     override suspend fun parseWatchLog(uri: Uri): Result<List<WatchDevice>> = withContext(Dispatchers.IO) {
         runCatching {
@@ -388,6 +418,68 @@ class DefaultBandForgeRepository(
         runCatching {
             log("Vibration pattern requested: ${pattern.joinToString(",")}")
             ble.vibrationTest(pattern).getOrThrow()
+        }
+    }
+
+    override suspend fun sendBandNotification(
+        packageName: String,
+        appName: String,
+        title: String,
+        body: String,
+        id: Int,
+        key: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            ble.sendNotification(
+                MiWearNotification.Payload(
+                    packageName = packageName,
+                    appName = appName,
+                    title = title,
+                    body = body,
+                    id = id,
+                    key = key,
+                    openOnPhone = key.isNotEmpty()
+                )
+            ).getOrThrow()
+        }
+    }
+
+    override suspend fun dismissBandNotification(
+        id: Int,
+        packageName: String,
+        key: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching { ble.dismissBandNotification(id, packageName, key).getOrThrow() }
+    }
+
+    override suspend fun sendTestNotification(): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            log("Sending test notification to band")
+            ble.sendNotification(
+                MiWearNotification.Payload(
+                    packageName = context.packageName,
+                    appName = "BandForge",
+                    title = "BandForge",
+                    body = "Notifications are live on your wrist.",
+                    id = TEST_NOTIFICATION_ID,
+                    key = "$TEST_NOTIFICATION_KEY|${context.packageName}|$TEST_NOTIFICATION_ID|null|0",
+                    openOnPhone = true
+                )
+            ).getOrThrow()
+        }
+    }
+
+    override suspend fun sendTestCall(): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            log("Sending test incoming call to band")
+            ble.sendIncomingCall("BandForge", "+0000000000").getOrThrow()
+        }
+    }
+
+    override suspend fun stopTestCall(): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            log("Stopping test incoming call")
+            ble.stopIncomingCall().getOrThrow()
         }
     }
 
@@ -1583,5 +1675,9 @@ class DefaultBandForgeRepository(
     companion object {
         /** Firebase Hosting origin for the BandForge store (relative Storage paths resolve here). */
         private const val STORE_BASE = "https://bandforge-47576.web.app/"
+
+        /** Stable id/key so the relay test notification can be dismissed from the band shade. */
+        const val TEST_NOTIFICATION_ID: Int = 47011
+        const val TEST_NOTIFICATION_KEY: String = "bandforge-test"
     }
 }

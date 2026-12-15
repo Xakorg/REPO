@@ -89,6 +89,18 @@ interface BandForgeRepository {
     suspend fun disconnectForMiFitness(): Result<Unit>
     suspend fun findBand(): Result<Unit>
     suspend fun vibrationTest(pattern: List<Long>): Result<Unit>
+    suspend fun sendBandNotification(
+        packageName: String,
+        appName: String,
+        title: String,
+        body: String,
+        id: Int,
+        key: String
+    ): Result<Unit>
+    suspend fun dismissBandNotification(id: Int, packageName: String, key: String): Result<Unit>
+    suspend fun sendTestNotification(): Result<Unit>
+    suspend fun sendTestCall(): Result<Unit>
+    suspend fun stopTestCall(): Result<Unit>
     suspend fun saveSettings(settings: BandForgeSettings): Result<Unit>
     suspend fun setDnd(enabled: Boolean): Result<Unit>
     suspend fun startPowerNap(minutes: Int): Result<Unit>

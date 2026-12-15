@@ -47,8 +47,10 @@ import com.bandforge.app.ui.components.BandForgeCard
 import com.bandforge.app.ui.components.EmptyState
 import com.bandforge.app.ui.components.KeyValueRow
 import com.bandforge.app.ui.components.SectionHeader
+import com.bandforge.app.ui.components.ToggleRow
 import com.bandforge.app.ui.theme.Mint
 import com.bandforge.app.ui.theme.TextSecondary
+import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.launch
 
 @Composable
@@ -92,6 +94,8 @@ fun NotifyAndMailScreen(repository: DefaultBandForgeRepository) {
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         GoogleSignInCard(repository = repository)
+
+        BandNotificationCard(repository = repository, onStatus = { status = it })
 
         BandForgeCard(padding = 16.dp) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -250,6 +254,115 @@ fun NotifyAndMailScreen(repository: DefaultBandForgeRepository) {
                     }
                 })
             }
+        }
+    }
+}
+
+/**
+ * Live notification-relay control: permission status, real send tests and the
+ * settings the relay reads on every posted notification.
+ */
+@Composable
+private fun BandNotificationCard(
+    repository: DefaultBandForgeRepository,
+    onStatus: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val settings by repository.settings.collectAsState()
+    val listenerEnabled = NotificationManagerCompat.getEnabledListenerPackages(context)
+        .contains(context.packageName)
+
+    fun run(msg: String, block: suspend () -> Result<Unit>) {
+        scope.launch {
+            onStatus(msg + "...")
+            val result = block()
+            onStatus(
+                result.fold(
+                    onSuccess = { msg + " done" },
+                    onFailure = { msg + " failed: " + (it.message ?: "error") }
+                )
+            )
+        }
+    }
+
+    BandForgeCard(padding = 16.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionHeader(
+                title = "Band notifications",
+                subtitle = if (listenerEnabled) {
+                    "Relay active - every app is sent by default"
+                } else {
+                    "Notification access is OFF - nothing can reach the band"
+                }
+            )
+            if (!listenerEnabled) {
+                ActionButton(
+                    text = "Grant notification access",
+                    icon = Icons.Filled.Refresh,
+                    onClick = {
+                        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                    }
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ActionButton(
+                    text = "Test notification",
+                    icon = Icons.Filled.Send,
+                    onClick = { run("Test notification") { repository.sendTestNotification() } }
+                )
+                ActionButton(
+                    text = "Test call",
+                    icon = Icons.Filled.Vibration,
+                    filled = false,
+                    onClick = { run("Test call") { repository.sendTestCall() } }
+                )
+            }
+            ActionButton(
+                text = "Stop test call",
+                filled = false,
+                onClick = { run("Stop test call") { repository.stopTestCall() } }
+            )
+            ToggleRow(
+                title = "Relay notifications",
+                description = "Master switch for every app",
+                checked = settings.notificationsEnabled,
+                onCheckedChange = { enabled ->
+                    run("Save relay switch") {
+                        repository.saveSettings(settings.copy(notificationsEnabled = enabled))
+                    }
+                }
+            )
+            ToggleRow(
+                title = "All apps by default",
+                description = "Off = only apps with an explicit rule are relayed",
+                checked = settings.allAppsByDefault,
+                onCheckedChange = { enabled ->
+                    run("Save default rule") {
+                        repository.saveSettings(settings.copy(allAppsByDefault = enabled))
+                    }
+                }
+            )
+            ToggleRow(
+                title = "Calls ring on the band",
+                description = "Dialer, Discord, WhatsApp and Meet calls use the call UI",
+                checked = settings.callsToBand,
+                onCheckedChange = { enabled ->
+                    run("Save call toggle") {
+                        repository.saveSettings(settings.copy(callsToBand = enabled))
+                    }
+                }
+            )
+            ToggleRow(
+                title = "Extra vibration patterns",
+                description = "Buzz the Vibration Studio pattern for matching senders",
+                checked = settings.notificationVibration,
+                onCheckedChange = { enabled ->
+                    run("Save vibration toggle") {
+                        repository.saveSettings(settings.copy(notificationVibration = enabled))
+                    }
+                }
+            )
         }
     }
 }

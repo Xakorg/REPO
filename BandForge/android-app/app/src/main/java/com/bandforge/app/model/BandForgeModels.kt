@@ -422,5 +422,28 @@ data class BandForgeSettings(
     val discordChannelId: String = "",
     val apiEnabled: Boolean = false,
     val apiPort: Int = 8787,
-    val hourlySync: Boolean = true
+    val hourlySync: Boolean = true,
+    val notificationsEnabled: Boolean = true,
+    val allAppsByDefault: Boolean = true,
+    val notificationVibration: Boolean = true,
+    val callsToBand: Boolean = true,
+    val notificationRules: List<NotificationRule> = emptyList()
+)
+
+/** How the relay treats notifications from one app. */
+enum class NotificationMode {
+    /** Show on the band and buzz. */
+    ALL,
+
+    /** Show on the band without the extra vibration pattern. */
+    SILENT,
+
+    /** Never send this app to the band. */
+    BLOCK
+}
+
+/** One per-app override; apps without a rule follow [BandForgeSettings.allAppsByDefault]. */
+data class NotificationRule(
+    val packageName: String,
+    val mode: NotificationMode = NotificationMode.ALL
 )

@@ -356,6 +356,28 @@ class BleConnectionManager(private val context: Context) {
         return sendCommandBytes(MiWearProto.command(7, 13, 9, notification), "typing relay")
     }
 
+    /** Shows a phone notification on the band (type 7, subtype 0). */
+    suspend fun sendNotification(payload: MiWearNotification.Payload): Result<Unit> =
+        sendCommandBytes(MiWearNotification.sendCommand(payload), "band notification")
+            .onSuccess { emit(BandEvent.Log("Band notification sent: ${payload.appName}#${payload.id}")) }
+
+    /** Clears one notification from the band shade (type 7, subtype 1). */
+    suspend fun dismissBandNotification(
+        id: Int,
+        packageName: String,
+        key: String = ""
+    ): Result<Unit> =
+        sendCommandBytes(MiWearNotification.dismissCommand(id, packageName, key), "dismiss band notification")
+
+    /** Makes the band ring with the incoming-call UI. */
+    suspend fun sendIncomingCall(callerName: String, number: String): Result<Unit> =
+        sendCommandBytes(MiWearNotification.callCommand(callerName, number), "incoming call")
+            .onSuccess { emit(BandEvent.Log("Incoming-call alert sent to band")) }
+
+    /** Stops the ringing call UI on the band. */
+    suspend fun stopIncomingCall(): Result<Unit> =
+        sendCommandBytes(MiWearNotification.stopCallCommand(), "stop incoming call")
+
     suspend fun sendMusicState(
         playing: Boolean,
         track: String,
@@ -1135,10 +1157,42 @@ class BleConnectionManager(private val context: Context) {
                 val notification = MiWearProto.embedded(fields, 9)
                 val reply = notification?.let { MiWearProto.embedded(it, 12) }
                 val message = reply?.let { MiWearProto.text(it, 2)?.trim().orEmpty() } ?: ""
-                if (message.isNotBlank()) {
-                    emit(BandEvent.OutboxCode(message, System.currentTimeMillis()))
-                } else {
-                    emit(BandEvent.Log("Watch command type=7 subtype=$subtype"))
+                when (subtype) {
+                    MiWearNotification.SUBTYPE_DISMISS -> {
+                        val dismissed = notification?.let { MiWearProto.embedded(it, 4) }
+                            ?.let { MiWearProto.embedded(it, 1) }
+                        val id = dismissed?.let { MiWearProto.varint(it, 1)?.toInt() } ?: -1
+                        val packageName = dismissed?.let { MiWearProto.text(it, 2) }.orEmpty()
+                        val key = dismissed?.let { MiWearProto.text(it, 4) }.orEmpty()
+                        diag("RX band dismissed notification id=$id package=$packageName")
+                        emit(BandEvent.NotificationDismissed(packageName, key, id, System.currentTimeMillis()))
+                    }
+                    MiWearNotification.SUBTYPE_CALL_REJECT ->
+                        emit(BandEvent.CallAction(BandEvent.CallAction.REJECT))
+                    MiWearNotification.SUBTYPE_CALL_IGNORE ->
+                        emit(BandEvent.CallAction(BandEvent.CallAction.IGNORE))
+                    MiWearNotification.SUBTYPE_OPEN_ON_PHONE -> {
+                        val opened = notification?.let { MiWearProto.embedded(it, 2) }
+                            ?.let { MiWearProto.embedded(it, 1) }
+                        val id = opened?.let { MiWearProto.varint(it, 1)?.toInt() } ?: -1
+                        val packageName = opened?.let { MiWearProto.text(it, 2) }.orEmpty()
+                        emit(BandEvent.OpenOnPhone(packageName, id))
+                    }
+                    MiWearNotification.SUBTYPE_REPLY -> {
+                        if (message.isNotBlank()) {
+                            emit(BandEvent.OutboxCode(message, System.currentTimeMillis()))
+                            // Confirm receipt so the watch applet stops waiting.
+                            scope.launch {
+                                sendCommandBytes(
+                                    MiWearNotification.replyStatusCommand(true),
+                                    "notification reply status"
+                                )
+                            }
+                        } else {
+                            emit(BandEvent.Log("Watch command type=7 subtype=$subtype"))
+                        }
+                    }
+                    else -> emit(BandEvent.Log("Watch command type=7 subtype=$subtype"))
                 }
             }
             else -> emit(BandEvent.Log("Command type=$type subtype=$subtype"))

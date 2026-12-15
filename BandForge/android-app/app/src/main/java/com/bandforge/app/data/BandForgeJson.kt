@@ -8,6 +8,8 @@ import com.bandforge.app.model.ChatThread
 import com.bandforge.app.model.MailThread
 import com.bandforge.app.model.Note
 import com.bandforge.app.model.NoteDraft
+import com.bandforge.app.model.NotificationMode
+import com.bandforge.app.model.NotificationRule
 import com.bandforge.app.model.RemoteCommand
 import com.bandforge.app.model.RemoteDevice
 import com.bandforge.app.model.ReplyDraft
@@ -131,6 +133,11 @@ object BandForgeJson {
         put("apiEnabled", settings.apiEnabled)
         put("apiPort", settings.apiPort)
         put("hourlySync", settings.hourlySync)
+        put("notificationsEnabled", settings.notificationsEnabled)
+        put("allAppsByDefault", settings.allAppsByDefault)
+        put("notificationVibration", settings.notificationVibration)
+        put("callsToBand", settings.callsToBand)
+        putJsonArray("notificationRules") { settings.notificationRules.forEach { add(notificationRuleJson(it)) } }
     }.toString()
 
     fun settingsFromJson(text: String): BandForgeSettings {
@@ -164,9 +171,27 @@ object BandForgeJson {
             discordChannelId = json.text("discordChannelId"),
             apiEnabled = json.bool("apiEnabled"),
             apiPort = json.int("apiPort", 8787),
-            hourlySync = json.bool("hourlySync", true)
+            hourlySync = json.bool("hourlySync", true),
+            notificationsEnabled = json.bool("notificationsEnabled", true),
+            allAppsByDefault = json.bool("allAppsByDefault", true),
+            notificationVibration = json.bool("notificationVibration", true),
+            callsToBand = json.bool("callsToBand", true),
+            notificationRules = json.arrayOrEmpty("notificationRules")
+                .mapNotNull { (it as? JsonObject)?.let(::notificationRuleFrom) }
         )
     }
+
+    private fun notificationRuleJson(rule: NotificationRule): JsonObject = buildJsonObject {
+        put("packageName", rule.packageName)
+        put("mode", rule.mode.name)
+    }
+
+    private fun notificationRuleFrom(json: JsonObject): NotificationRule = NotificationRule(
+        packageName = json.text("packageName"),
+        mode = runCatching {
+            NotificationMode.valueOf(json.text("mode", NotificationMode.ALL.name))
+        }.getOrDefault(NotificationMode.ALL)
+    )
 
     /* ------------------------------------------------------------------ device */
 
