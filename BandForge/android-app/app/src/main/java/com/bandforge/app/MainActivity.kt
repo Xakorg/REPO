@@ -1,5 +1,6 @@
 package com.bandforge.app
 
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -55,6 +56,10 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
     }
 
+    /* dispatchKeyEvent is @RestrictTo(LIBRARY_GROUP_PREFIX) in androidx.activity, but
+     * overriding it is the documented Activity contract and the only way to see every
+     * KeyEvent (down + up) before Compose consumes it for the keyboard relay. */
+    @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         val relay = repository.keyboardRelay
         if (relay.boundDevice() != -1 && relay.handleKeyEvent(event)) {

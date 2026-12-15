@@ -1,5 +1,6 @@
 package com.bandforge.app.ble
 
+import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
@@ -569,6 +570,10 @@ class BleConnectionManager(private val context: Context) {
     /* ---------------- GATT callback ---------------- */
 
     private val callback = object : BluetoothGattCallback() {
+        /* GATT is only opened after BlePermissionHelper.readinessProblem() in connect();
+         * the callback also wraps every platform call in runCatching, which catches any
+         * SecurityException if the user revoked BLUETOOTH_CONNECT mid-connection. */
+        @SuppressLint("MissingPermission")
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             val mac = watch?.macAddress.orEmpty()
             lastGattStatus = status
@@ -1220,6 +1225,7 @@ class BleConnectionManager(private val context: Context) {
         emit(BandEvent.HeartRateSample(bpm, timestamp))
     }
 
+    @SuppressLint("MissingPermission")
     private fun startRssiPolling() {
         rssiJob?.cancel()
         rssiJob = scope.launch {
@@ -1233,6 +1239,7 @@ class BleConnectionManager(private val context: Context) {
 
     /* ---------------- GATT helpers ---------------- */
 
+    @SuppressLint("MissingPermission")
     private suspend fun requestMtu(g: BluetoothGatt) {
         val deferred = CompletableDeferred<Int>()
         mtuDeferred = deferred
@@ -1255,6 +1262,7 @@ class BleConnectionManager(private val context: Context) {
      * GATT_SUCCESS for this characteristic. Returns false (with a diag
      * line) on any failure so callers never proceed half-subscribed.
      */
+    @SuppressLint("MissingPermission")
     private suspend fun enableNotifications(
         g: BluetoothGatt,
         characteristic: BluetoothGattCharacteristic
@@ -1299,6 +1307,7 @@ class BleConnectionManager(private val context: Context) {
         return status == BluetoothGatt.GATT_SUCCESS
     }
 
+    @SuppressLint("MissingPermission")
     private suspend fun rawWrite(
         g: BluetoothGatt,
         characteristic: BluetoothGattCharacteristic,
@@ -1348,6 +1357,7 @@ class BleConnectionManager(private val context: Context) {
         }
     }
 
+    @SuppressLint("MissingPermission")
     private fun closeGatt() {
         _authenticated.value = false
         encryptionInitialized = false

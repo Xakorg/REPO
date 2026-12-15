@@ -5,7 +5,9 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.util.Log
+import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -174,6 +176,7 @@ class DualAudioRouter(context: Context) {
         runCatching { player.release() }
     }
 
+    @OptIn(UnstableApi::class)
     private fun routeToBluetooth() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
         val device: AudioDeviceInfo? = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)

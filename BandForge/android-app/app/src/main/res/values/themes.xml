@@ -5,7 +5,8 @@
         <item name="android:statusBarColor">@color/icon_background</item>
         <item name="android:navigationBarColor">@color/icon_background</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>
+    <!-- windowLightNavigationBar is API 27+; the dark Theme.Material parent already
+         defaults it to false, so older devices simply omit it (see values-v27). -->
 </resources>
