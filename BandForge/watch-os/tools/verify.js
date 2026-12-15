@@ -153,7 +153,7 @@ scenario('gmail paging and reply from scribble pad', () => {
   S.tap(w, S.rows(w)[4]);
   hasPart(w, 'PAD 0 PTS');
   const p = S.pads(w);
-  ok(p.length === 16, 'scribble grid pads ' + p.length);
+  ok(p.length === 12, 'scribble grid pads ' + p.length);
   [0, 5, 10].forEach((i) => S.tap(w, p[i]));
   hasPart(w, 'PAD 3 PTS');
   S.clickText(w, 'SEND');
@@ -223,7 +223,7 @@ scenario('notes tree, delete and create', () => {
   hasPart(w, 'GNOTES ROOT  3');
   S.clickText(w, 'OPTIONS');
   S.clickText(w, 'NEW NOTE');
-  ok(S.pads(w).length === 16, 'note scribble pads ' + S.pads(w).length);
+  ok(S.pads(w).length === 12, 'note scribble pads ' + S.pads(w).length);
   S.tap(w, S.pads(w)[0]);
   S.tap(w, S.pads(w)[6]);
   S.clickText(w, 'SEND');

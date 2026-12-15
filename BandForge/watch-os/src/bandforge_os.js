@@ -2,9 +2,15 @@
  * bandforge_os.js -- BDFOS launcher source.
  *
  * Hard rules for the Mi Band 8 (Ambiq Apollo4 / Vela / LVGL):
- *  - 31 pre-allocated objects only (stock watchface uses 23). Every screen
+ *  - 34 pre-allocated objects only (stock watchface uses 23; heap budget
+ *    enforced by verify/cstring audits). Every screen
  *    reuses the same six-row label pool plus the header and button pool, and
  *    never allocates a widget tree per applet.
+ *  - addEvent() ONLY on create_img objects, never on create_label: the stock
+ *    watchface and clicker20 attach events exclusively to images, and a
+ *    label event faults Vela natively at INIT (uncatchable by JS try/catch),
+ *    rebooting the band on launch. Labels are text-only; every tappable
+ *    row/button gets a transparent R_67.bin (42x42) image hitbox instead.
  *  - every source line is printable ASCII; the packer turns this into a
  *    Base85 string that must survive a C-string loader (no NUL, no quote,
  *    no backslash in the encoded alphabet).
@@ -14,8 +20,9 @@
 var F=4163,E=[7],W=0xFFFFFF,G=0x8FA3B8,A=0x10B981,M=0x34D399,O=0xF59E0B,R=0xEF4444;
 var GA=/*BANDFORGE_GMAIL_JSON*/[],GC=/*BANDFORGE_CHAT_JSON*/[],GT=/*BANDFORGE_TASKS_JSON*/[],GN=/*BANDFORGE_NOTES_JSON*/[],GK=/*BANDFORGE_CAL_JSON*/[],GM=/*BANDFORGE_MUSIC_JSON*/[],GD=/*BANDFORGE_DRAFT_JSON*/[];
 
-/* pool indices: 0 bg, 1 clock, 2 title, 3 status, 4..9 rows,
- * 10 back, 11 menu, 12 action, 13 prev, 14 next, 15..30 draw grid */
+/* pool indices: 0 bg, 1 clock, 2 title, 3 status, 4..9 rows (text only),
+ * 10 back, 11 menu label, 12 action label, 13 prev, 14 next, 15..26 draw (12)
+ * grid, 31..36 row hitboxes, 37 menu hitbox, 38 action hitbox */
 var Q=[],VW=[],S=0,TP=0,PG=0,NP=1,PM=0,PP=0,PS=null;
 var CW=0,CD=0,MI=0,MP=0,PR=0,HV=8,SV=12,RT=0,SP=0;
 var PAD=[],PT=0,NW=0,PA=3,PX="",ID="",BT="",BS="",BD=[],BR=2;
@@ -28,7 +35,7 @@ function LB(x,y,w,h){var o=C(create_label(0,x,y,w,h));set_label_font(o,F);set_la
 function IM(n,x,y){return C(create_img(0,n,x,y))}
 function EL(o,cb){try{addEvent(o,E,cb)}catch(e){}return o}
 function FN(f,i){return function(){f(i)}}
-function V(i,b){b=b?1:0;if(VW[i]==b)return;VW[i]=b;if(b)set_obj_display(Q[i]);else set_obj_hidden(Q[i])}
+function V(i,b){if(!Q[i])return;b=b?1:0;if(VW[i]==b)return;VW[i]=b;if(b)set_obj_display(Q[i]);else set_obj_hidden(Q[i])}
 function T(i,s,c){set_label_text(Q[i],""+s);set_label_color(Q[i],c==null?W:c)}
 function DT(i,s){s=""+s;var h=s.charAt(0),c=W;if(h=="~"){c=G;s=s.slice(1)}else if(h=="^"){c=M;s=s.slice(1)}else if(h=="!"){c=A;s=s.slice(1)}else if(h=="?"){c=O;s=s.slice(1)}T(i,s,c)}
 function CLK(){var d=NOW();return d?P2(d.getHours())+":"+P2(d.getMinutes()):"--:--"}
@@ -196,12 +203,12 @@ function SCREEN(){
 
 function D(){
  var r=SCREEN(),a=r.a,i;
- for(i=0;i<31;i++)V(i,0);
+ for(i=0;i<39;i++)V(i,0);
  V(0,1);V(1,1);V(2,1);V(3,1);V(10,1);
- for(i=0;i<6;i++){if(a[i]!=null){V(4+i,1);DT(4+i,a[i])}}
- if(S==4)for(i=0;i<16;i++){V(15+i,1);set_img_src(Q[15+i],PH(i)?"n_2.bin":"R_67.bin")}
- if(r.AL!=""){V(12,1);T(12,r.AL)}
- if(r.ML!=""){V(11,1);T(11,r.ML)}
+ for(i=0;i<6;i++){if(a[i]!=null){V(4+i,1);DT(4+i,a[i]);if(S!=4)V(31+i,1)}}
+ if(S==4)for(i=0;i<12;i++){V(15+i,1);set_img_src(Q[15+i],PH(i)?"n_2.bin":"R_67.bin")}
+ if(r.AL!=""||r.ML!=""){V(11,1);T(11,CUT(r.ML&&r.AL?r.ML+"  "+r.AL:(r.ML||r.AL),28));if(r.AL!="")V(38,1);if(r.ML!="")V(37,1)}
+ /* Q11 bottom bar shows MENU+ACTION combined; Q37/Q38 are its hitboxes */
  if(NP>1){V(13,1);V(14,1)}
  T(1,CLK());T(2,TI);T(3,ST,G);
 }
@@ -389,13 +396,15 @@ function INIT(){
  Q[2]=LB(4,38,184,30);
  Q[3]=LB(4,70,184,22);
  var i;
- for(i=0;i<6;i++)Q[4+i]=EL(LB(4,100+i*38,184,34),FN(ROW,i));
+ for(i=0;i<6;i++){Q[4+i]=LB(4,100+i*38,184,34);Q[31+i]=EL(IM("R_67.bin",148,98+i*38),FN(ROW,i))}
  Q[10]=EL(IM("return.bin",4,420),BACK);
- Q[11]=EL(LB(4,352,78,40),MENU);
- Q[12]=EL(LB(88,352,80,40),ACT);
+ Q[11]=LB(4,352,184,40);
+ Q[12]=null;
+  Q[37]=EL(IM("R_67.bin",20,351),MENU);
+  Q[38]=EL(IM("R_67.bin",107,351),ACT);
  Q[13]=EL(IM("R_67.bin",0,0),function(){PGR(-1)});
  Q[14]=EL(IM("R_67.bin",150,0),function(){PGR(1)});
- for(i=0;i<16;i++)Q[15+i]=EL(IM("R_67.bin",3+(i%4)*47,100+((i/4)|0)*44),FN(PADT,i));
+ for(i=0;i<12;i++)Q[15+i]=EL(IM("R_67.bin",3+(i%4)*47,100+((i/4)|0)*44),FN(PADT,i));
  if(!GA)GA=[];if(!GC||!GC.length)GC=[[],[]];if(!GN||!GN.length)GN=[[],[]];
  if(!GT)GT=[];if(!GK)GK=[];if(!GM)GM=[];if(!GD)GD=[];
  var d=NOW();TODAY=d?d.getFullYear()+"-"+P2(d.getMonth()+1)+"-"+P2(d.getDate()):"";
