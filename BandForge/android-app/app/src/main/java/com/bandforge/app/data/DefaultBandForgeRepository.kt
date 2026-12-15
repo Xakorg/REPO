@@ -1002,6 +1002,7 @@ class DefaultBandForgeRepository(
             log("Ignoring malformed outbox record: $record")
             return false
         }
+        fun appOn(id: String) = WatchApps.isEnabled(settings.value, id)
         return when (parts[0]) {
             "R" -> {
                 require(parts.size == 3) { "Malformed reply record: $record" }
@@ -1009,6 +1010,10 @@ class DefaultBandForgeRepository(
                 true
             }
             "T", "U" -> {
+                if (!appOn(WatchApps.TASKS)) {
+                    log("Tasks app is off on the phone; ignoring $record")
+                    return false
+                }
                 val taskId = parts[1]
                 val known = tasks.value.any { it.id == taskId }
                 if (!known && !googleRest.authorized) {
@@ -1020,11 +1025,19 @@ class DefaultBandForgeRepository(
                 }
             }
             "C" -> {
+                if (!appOn(WatchApps.REMOTE)) {
+                    log("Remote app is off on the phone; ignoring $record")
+                    return false
+                }
                 require(parts.size == 3) { "Malformed remote record: $record" }
                 sendRemoteCommand(parts[1], parts[2]).getOrThrow()
                 true
             }
             "N" -> {
+                if (!appOn(WatchApps.NOTES)) {
+                    log("Notes app is off on the phone; ignoring $record")
+                    return false
+                }
                 require(parts.size == 3) { "Malformed note record: $record" }
                 addNote(
                     Note(
@@ -1037,6 +1050,10 @@ class DefaultBandForgeRepository(
                 true
             }
             "D" -> {
+                if (!appOn(WatchApps.NOTES)) {
+                    log("Notes app is off on the phone; ignoring $record")
+                    return false
+                }
                 if (notes.value.any { it.id == parts[1] }) {
                     deleteNote(parts[1]).getOrThrow()
                     true
@@ -1045,7 +1062,14 @@ class DefaultBandForgeRepository(
                     false
                 }
             }
-            "M" -> applyMusicRecord(record)
+            "M" -> {
+                if (!appOn(WatchApps.MUSIC)) {
+                    log("Music app is off on the phone; ignoring $record")
+                    false
+                } else {
+                    applyMusicRecord(record)
+                }
+            }
             else -> {
                 log("Ignoring unsupported outbox record: $record")
                 false
@@ -1659,15 +1683,19 @@ class DefaultBandForgeRepository(
     }
 
     /* ------------------------------------------------------------------ helpers */
-    private fun buildWatchData(): WatchData = WatchData(
-        mail = mail.value,
-        chat = chat.value,
-        tasks = tasks.value,
-        notes = notes.value,
-        calendar = calendar.value,
-        music = tracks.value,
-        drafts = listOf(typing.value.liveText).filter { it.isNotBlank() }
-    )
+    private fun buildWatchData(): WatchData {
+        val current = settings.value
+        fun on(id: String) = WatchApps.isEnabled(current, id)
+        return WatchData(
+            mail = if (on(WatchApps.MAIL)) mail.value else emptyList(),
+            chat = if (on(WatchApps.CHAT)) chat.value else emptyList(),
+            tasks = if (on(WatchApps.TASKS)) tasks.value else emptyList(),
+            notes = if (on(WatchApps.NOTES)) notes.value else emptyList(),
+            calendar = if (on(WatchApps.CALENDAR)) calendar.value else emptyList(),
+            music = if (on(WatchApps.MUSIC)) tracks.value else emptyList(),
+            drafts = listOf(typing.value.liveText).filter { it.isNotBlank() }
+        )
+    }
 
     private fun hashBytes(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }

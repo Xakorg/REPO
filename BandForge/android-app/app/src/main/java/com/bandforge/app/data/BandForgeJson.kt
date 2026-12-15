@@ -138,6 +138,8 @@ object BandForgeJson {
         put("notificationVibration", settings.notificationVibration)
         put("callsToBand", settings.callsToBand)
         putJsonArray("notificationRules") { settings.notificationRules.forEach { add(notificationRuleJson(it)) } }
+        putJsonArray("disabledWatchApps") { settings.disabledWatchApps.forEach { add(it) } }
+        put("watchAppsNeedUpload", settings.watchAppsNeedUpload)
     }.toString()
 
     fun settingsFromJson(text: String): BandForgeSettings {
@@ -177,7 +179,10 @@ object BandForgeJson {
             notificationVibration = json.bool("notificationVibration", true),
             callsToBand = json.bool("callsToBand", true),
             notificationRules = json.arrayOrEmpty("notificationRules")
-                .mapNotNull { (it as? JsonObject)?.let(::notificationRuleFrom) }
+                .mapNotNull { (it as? JsonObject)?.let(::notificationRuleFrom) },
+            disabledWatchApps = json.arrayOrEmpty("disabledWatchApps")
+                .mapNotNull { (it as? JsonPrimitive)?.content },
+            watchAppsNeedUpload = json.bool("watchAppsNeedUpload", false)
         )
     }
 

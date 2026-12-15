@@ -427,7 +427,11 @@ data class BandForgeSettings(
     val allAppsByDefault: Boolean = true,
     val notificationVibration: Boolean = true,
     val callsToBand: Boolean = true,
-    val notificationRules: List<NotificationRule> = emptyList()
+    val notificationRules: List<NotificationRule> = emptyList(),
+    /** BFOS app ids the phone must not feed or act on; empty means every app is live. */
+    val disabledWatchApps: List<String> = emptyList(),
+    /** True when app toggles were saved while the band was away and still need one upload. */
+    val watchAppsNeedUpload: Boolean = false
 )
 
 /** How the relay treats notifications from one app. */
