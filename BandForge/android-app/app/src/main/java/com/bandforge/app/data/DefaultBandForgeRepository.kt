@@ -1,13 +1,18 @@
 package com.bandforge.app.data
 
+import android.Manifest
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.telecom.TelecomManager
+import android.telephony.SmsManager
+import androidx.core.content.ContextCompat
 import com.bandforge.app.audio.DualAudioRouter
 import com.bandforge.app.ble.BandEvent
 import com.bandforge.app.ble.BleConnectionManager
@@ -27,6 +32,7 @@ import com.bandforge.app.input.MlKitHandwritingEngine
 import com.bandforge.app.input.PhysicalKeyboardRelay
 import com.bandforge.app.input.WatchInputSanitizer
 import com.bandforge.app.notify.DiscordBridge
+import com.bandforge.app.notify.NotificationRelayService
 import com.bandforge.app.notify.StickyNoteRespawner
 import com.bandforge.app.service.BandForgeApiService
 import com.bandforge.app.service.BootReceiver
@@ -171,6 +177,7 @@ class DefaultBandForgeRepository(
                     }
                     is BandEvent.NotificationDismissed -> handleBandDismiss(event)
                     is BandEvent.CallAction -> log("Band call action: ${event.action}")
+                    is BandEvent.CallSmsReply -> handleCallSmsReply(event)
                     is BandEvent.OpenOnPhone -> handleOpenOnPhone(event)
                     is BandEvent.Log -> log(event.message)
                     is BandEvent.HeartRateSample -> bandStatus.update { it.copy(lastSeenMs = event.atMs) }
@@ -298,10 +305,150 @@ class DefaultBandForgeRepository(
      */
     private fun handleBandDismiss(event: BandEvent.NotificationDismissed) {
         log("Band dismissed ${event.packageName}#${event.id}")
+        if (event.packageName == context.packageName) {
+            // Our own sticky notes never pass through the listener relay (it skips
+            // this package to avoid a respawn loop), so resurrection is explicit.
+            handleStickyDismiss(event.id)
+            return
+        }
+        val cancelled = NotificationRelayService.cancelMirrored(event.key)
+        if (!cancelled) {
+            // Fallback only clears notifications this app owns; other apps require
+            // the live listener instance above.
+            runCatching {
+                val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                manager.cancel(event.id)
+            }.onFailure { log("Phone-side cancel failed: ${it.message}") }
+        }
+    }
+
+    /** Band notification id used for a pinned sticky note (same id as the phone shade). */
+    private fun stickyNotificationId(noteId: String): Int = stickyNotes.notificationId(noteId)
+
+    /** Idempotent key so a band-side dismiss maps back to the right sticky note. */
+    private fun stickyKey(noteId: String): String = "bandforge-sticky-$noteId"
+
+    /**
+     * Shows a pinned note on both surfaces: the silent phone shade card and a
+     * mirrored BandForge banner on the wrist. A BLE failure is logged rather than
+     * thrown so pinning still works while the band is away.
+     */
+    private suspend fun postStickyNote(note: Note) {
+        stickyNotes.post(note, silent = true)
+        val title = WatchInputSanitizer.sanitizeTitle(note.title).ifBlank { "BandForge note" }
+        val body = WatchInputSanitizer.sanitizeNote(note.body).take(400)
+        val payload = MiWearNotification.Payload(
+            packageName = context.packageName,
+            appName = "BandForge",
+            title = title,
+            body = body,
+            id = stickyNotificationId(note.id),
+            repliesAllowed = false,
+            key = stickyKey(note.id),
+            openOnPhone = false
+        )
+        ble.sendNotification(payload).onFailure {
+            log("Sticky note band push failed for ${note.id}: ${it.message}")
+        }
+    }
+
+    /** Dismisses a pinned note's band banner after it was unpinned or deleted. */
+    private suspend fun dismissStickyBanner(noteId: String) {
+        ble.dismissBandNotification(
+            stickyNotificationId(noteId),
+            context.packageName,
+            stickyKey(noteId)
+        ).onFailure { log("Sticky banner dismiss failed for $noteId: ${it.message}") }
+    }
+
+    /**
+     * The band sent a quick SMS reply for a ringing call: send the SMS, try to
+     * reject the call, then acknowledge subtype 13 with subtype 14. The ack is
+     * success once the SMS is actually handed to the telephony stack; a missing
+     * permission or telephony failure is acknowledged as failure.
+     */
+    private suspend fun handleCallSmsReply(event: BandEvent.CallSmsReply) {
+        val number = event.number.trim()
+        val message = event.message.trim()
+        val smsGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.SEND_SMS
+        ) == PackageManager.PERMISSION_GRANTED
+        var success = false
+        if (number.isBlank() || message.isBlank()) {
+            log("Call SMS reply missing number or message")
+        } else if (!smsGranted) {
+            log("Call SMS reply failed: SEND_SMS permission not granted")
+        } else {
+            success = runCatching {
+                val sms = SmsManager.getDefault()
+                val parts = sms.divideMessage(message)
+                if (parts.size <= 1) {
+                    sms.sendTextMessage(number, null, message, null, null)
+                } else {
+                    sms.sendMultipartTextMessage(number, null, parts, null, null)
+                }
+                Unit
+            }.onFailure { log("Call SMS send failed: ${it.message}") }.isSuccess
+        }
+        if (success) {
+            log("Call SMS reply sent to $number")
+            rejectRingingCall()
+        }
+        ble.ackCallSmsReply(success).onFailure {
+            log("Call SMS reply ack failed: ${it.message}")
+        }
+    }
+
+    /** Best-effort call rejection with the ANSWER_PHONE_CALLS runtime permission. */
+    private fun rejectRingingCall() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ANSWER_PHONE_CALLS
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            log("Call reject skipped: ANSWER_PHONE_CALLS permission not granted")
+            return
+        }
         runCatching {
-            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            manager.cancel(event.id)
-        }.onFailure { log("Phone-side cancel failed: ${it.message}") }
+            val telecom = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+            val ended = telecom?.endCall() == true
+            log(if (ended) "Ringing call rejected" else "No ringing call to reject")
+        }.onFailure { log("Call reject failed: ${it.message}") }
+    }
+
+    /** True when this app may send SMS and the user opted into watch quick replies. */
+    private fun callQuickRepliesAllowed(): Boolean {
+        if (!settings.value.quickSmsReplies) return false
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.SEND_SMS
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    /**
+     * A pinned note was swiped away on the band. Post it again on both surfaces
+     * after the configured delay, unless the user turned sticky notes off.
+     */
+    private fun handleStickyDismiss(notificationId: Int) {
+        val note = notes.value.firstOrNull {
+            it.pinned && stickyNotificationId(it.id) == notificationId
+        }
+        if (note == null) {
+            log("Sticky dismiss for unknown id $notificationId")
+            return
+        }
+        if (!settings.value.stickyNotesEnabled) {
+            log("Sticky notes disabled - not respawning ${note.id}")
+            return
+        }
+        val delayMs = settings.value.stickyRespawnMs.toLong()
+        scope.launch {
+            delay(delayMs.coerceAtLeast(100L))
+            postStickyNote(note)
+            log("Respawned sticky note ${note.id} after ${delayMs}ms")
+        }
     }
 
     /** The band asked to open a mirrored notification's app on the phone. */
@@ -430,6 +577,9 @@ class DefaultBandForgeRepository(
         key: String
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
+            // The relay labels real phone/VoIP calls with the "phone" identity;
+            // Gadgetbridge sends those with isCall=true (and optional SMS replies).
+            val isCall = packageName == MiWearNotification.CALL_PACKAGE
             ble.sendNotification(
                 MiWearNotification.Payload(
                     packageName = packageName,
@@ -437,6 +587,8 @@ class DefaultBandForgeRepository(
                     title = title,
                     body = body,
                     id = id,
+                    isCall = isCall,
+                    repliesAllowed = isCall && callQuickRepliesAllowed(),
                     key = key,
                     openOnPhone = key.isNotEmpty()
                 )
@@ -472,7 +624,11 @@ class DefaultBandForgeRepository(
     override suspend fun sendTestCall(): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             log("Sending test incoming call to band")
-            ble.sendIncomingCall("BandForge", "+0000000000").getOrThrow()
+            ble.sendIncomingCall(
+                "BandForge",
+                "+0000000000",
+                repliesAllowed = callQuickRepliesAllowed()
+            ).getOrThrow()
         }
     }
 
@@ -1229,16 +1385,18 @@ class DefaultBandForgeRepository(
             current.add(0, note)
             notes.update { current }
             prefs.saveNotes(current)
-            if (note.pinned) stickyNotes.post(note)
+            if (note.pinned) postStickyNote(note)
         }
     }
 
     override suspend fun deleteNote(id: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
+            val removed = notes.value.firstOrNull { it.id == id }
             val current = notes.value.filter { it.id != id }
             notes.update { current }
             prefs.saveNotes(current)
             stickyNotes.cancel(id)
+            if (removed?.pinned == true) dismissStickyBanner(id)
         }
     }
 
@@ -1247,7 +1405,12 @@ class DefaultBandForgeRepository(
             val current = notes.value.map { note ->
                 if (note.id == id) {
                     val toggled = note.copy(pinned = !note.pinned)
-                    if (toggled.pinned) stickyNotes.post(toggled) else stickyNotes.cancel(id)
+                    if (toggled.pinned) {
+                        postStickyNote(toggled)
+                    } else {
+                        stickyNotes.cancel(id)
+                        dismissStickyBanner(id)
+                    }
                     toggled
                 } else {
                     note
@@ -1260,7 +1423,7 @@ class DefaultBandForgeRepository(
 
     override suspend fun respawnSticky(id: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            notes.value.firstOrNull { it.id == id }?.let { stickyNotes.post(it) }
+            notes.value.firstOrNull { it.id == id }?.let { postStickyNote(it) }
             Unit
         }
     }

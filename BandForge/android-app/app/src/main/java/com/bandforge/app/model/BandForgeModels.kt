@@ -427,6 +427,8 @@ data class BandForgeSettings(
     val allAppsByDefault: Boolean = true,
     val notificationVibration: Boolean = true,
     val callsToBand: Boolean = true,
+    /** Offer watch quick SMS replies on calls and reject + send when the band asks. */
+    val quickSmsReplies: Boolean = false,
     val notificationRules: List<NotificationRule> = emptyList(),
     /** BFOS app ids the phone must not feed or act on; empty means every app is live. */
     val disabledWatchApps: List<String> = emptyList(),

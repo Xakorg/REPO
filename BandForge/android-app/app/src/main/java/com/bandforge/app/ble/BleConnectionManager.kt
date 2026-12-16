@@ -345,7 +345,9 @@ class BleConnectionManager(private val context: Context) {
         return sendCommandBytes(MiWearProto.command(2, 8, 4, system), "set camera remote")
     }
 
-    /** Live typing relay: the draft lands in the watch reply box (type 7, subtype 13). */
+    /** Live typing relay: the draft lands in the watch reply box (BandForge's own
+     *  extension on type 7/subtype 13; watch-initiated subtype 13 is a call SMS
+     *  reply, so the two never travel in the same direction). */
     suspend fun pushDraft(text: String): Result<Unit> {
         val reply = MiWearProto.Writer()
             .uint32Field(1, 1)
@@ -355,6 +357,10 @@ class BleConnectionManager(private val context: Context) {
         val notification = MiWearProto.Writer().embeddedField(12, reply).toByteArray()
         return sendCommandBytes(MiWearProto.command(7, 13, 9, notification), "typing relay")
     }
+
+    /** Replies to a band call-SMS-reply request (type 7, subtype 14). */
+    suspend fun ackCallSmsReply(success: Boolean): Result<Unit> =
+        sendCommandBytes(MiWearNotification.replyStatusCommand(success), "call reply status")
 
     /** Shows a phone notification on the band (type 7, subtype 0). */
     suspend fun sendNotification(payload: MiWearNotification.Payload): Result<Unit> =
@@ -369,9 +375,16 @@ class BleConnectionManager(private val context: Context) {
     ): Result<Unit> =
         sendCommandBytes(MiWearNotification.dismissCommand(id, packageName, key), "dismiss band notification")
 
-    /** Makes the band ring with the incoming-call UI. */
-    suspend fun sendIncomingCall(callerName: String, number: String): Result<Unit> =
-        sendCommandBytes(MiWearNotification.callCommand(callerName, number), "incoming call")
+    /** Makes the band ring with the incoming-call UI; [repliesAllowed] offers SMS reply. */
+    suspend fun sendIncomingCall(
+        callerName: String,
+        number: String,
+        repliesAllowed: Boolean = false
+    ): Result<Unit> =
+        sendCommandBytes(
+            MiWearNotification.callCommand(callerName, number, repliesAllowed),
+            "incoming call"
+        )
             .onSuccess { emit(BandEvent.Log("Incoming-call alert sent to band")) }
 
     /** Stops the ringing call UI on the band. */
@@ -1155,8 +1168,6 @@ class BleConnectionManager(private val context: Context) {
             22 -> if (subtype == 0) handleUploadAck(fields)
             7 -> {
                 val notification = MiWearProto.embedded(fields, 9)
-                val reply = notification?.let { MiWearProto.embedded(it, 12) }
-                val message = reply?.let { MiWearProto.text(it, 2)?.trim().orEmpty() } ?: ""
                 when (subtype) {
                     MiWearNotification.SUBTYPE_DISMISS -> {
                         val dismissed = notification?.let { MiWearProto.embedded(it, 4) }
@@ -1172,24 +1183,32 @@ class BleConnectionManager(private val context: Context) {
                     MiWearNotification.SUBTYPE_CALL_IGNORE ->
                         emit(BandEvent.CallAction(BandEvent.CallAction.IGNORE))
                     MiWearNotification.SUBTYPE_OPEN_ON_PHONE -> {
+                        // Notification.openOnPhone (field 2) is the NotificationId itself.
                         val opened = notification?.let { MiWearProto.embedded(it, 2) }
-                            ?.let { MiWearProto.embedded(it, 1) }
                         val id = opened?.let { MiWearProto.varint(it, 1)?.toInt() } ?: -1
                         val packageName = opened?.let { MiWearProto.text(it, 2) }.orEmpty()
                         emit(BandEvent.OpenOnPhone(packageName, id))
                     }
-                    MiWearNotification.SUBTYPE_REPLY -> {
-                        if (message.isNotBlank()) {
-                            emit(BandEvent.OutboxCode(message, System.currentTimeMillis()))
-                            // Confirm receipt so the watch applet stops waiting.
+                    MiWearNotification.SUBTYPE_CALL_REPLY -> {
+                        // Gadgetbridge CMD_CALL_REPLY_SEND: reject a ringing call with
+                        // an SMS. Notification.notificationReply = {2: message, 4: number}.
+                        val reply = MiWearNotification.parseCallReply(notification)
+                        if (reply == null) {
+                            emit(BandEvent.Log("Watch call SMS reply missing number or message"))
                             scope.launch {
                                 sendCommandBytes(
-                                    MiWearNotification.replyStatusCommand(true),
-                                    "notification reply status"
+                                    MiWearNotification.replyStatusCommand(false),
+                                    "call reply status"
                                 )
                             }
                         } else {
-                            emit(BandEvent.Log("Watch command type=7 subtype=$subtype"))
+                            emit(
+                                BandEvent.CallSmsReply(
+                                    reply.number,
+                                    reply.message,
+                                    System.currentTimeMillis()
+                                )
+                            )
                         }
                     }
                     else -> emit(BandEvent.Log("Watch command type=7 subtype=$subtype"))

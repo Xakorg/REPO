@@ -13,6 +13,7 @@ import com.bandforge.app.model.NotificationMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,6 +29,8 @@ import kotlinx.coroutines.launch
  * - A [com.bandforge.app.model.NotificationRule] for the package wins; otherwise
  *   `allAppsByDefault` decides (default: every app is relayed, not just chat apps).
  * - [NotificationMode.SILENT] shows the banner without the extra Vibration Studio buzz.
+ * - When the phone is in Do Not Disturb (and `dndSync` is on) banners are still
+ *   mirrored, but the extra Vibration Studio buzz is skipped.
  * - Call notifications (category [Notification.CATEGORY_CALL], which covers the dialer
  *   and VoIP apps such as Discord, WhatsApp and Meet) become the band's ringing
  *   incoming-call UI when `callsToBand` is set.
@@ -95,8 +98,10 @@ class NotificationRelayService : NotificationListenerService() {
 
             val mode = resolveMode(settings, posted.packageName)
             if (mode == NotificationMode.BLOCK) return@launch
-            if (isPhoneSilenced(settings)) return@launch
             if (isDuplicate(posted)) return@launch
+            // Phone Do Not Disturb keeps the banner on the wrist but silences it:
+            // no extra Vibration Studio buzz is layered on top.
+            val silenced = isPhoneSilenced(settings)
 
             val appName = appLabel(posted.packageName)
             _mirrorState.value = (sender + ": " + body).take(80)
@@ -110,7 +115,7 @@ class NotificationRelayService : NotificationListenerService() {
                 key = posted.key.orEmpty()
             )
 
-            if (mode == NotificationMode.ALL && settings.notificationVibration) {
+            if (mode == NotificationMode.ALL && settings.notificationVibration && !silenced) {
                 // Only per-sender Vibration Studio patterns are added on top; the firmware
                 // already buzzes for the notification itself, so the default pattern is skipped.
                 val pattern = VibrationStudioStore(applicationContext).getPattern(sender)
@@ -189,5 +194,32 @@ class NotificationRelayService : NotificationListenerService() {
         private const val MAX_BODY = 400
         private const val DUPLICATE_WINDOW_MS = 1_500L
         private const val RECENT_WINDOW_MS = 60_000L
+
+        @Volatile
+        private var instance: NotificationRelayService? = null
+
+        /**
+         * Dismisses a mirrored notification on the phone by its StatusBarNotification
+         * key. Only a bound listener may cancel another app's notification, so the
+         * repository routes band dismissals through the live service.
+         */
+        fun cancelMirrored(key: String): Boolean {
+            if (key.isBlank()) return false
+            val service = instance ?: return false
+            return runCatching {
+                service.cancelNotification(key)
+                true
+            }.getOrDefault(false)
+        }
+    }
+
+    override fun onListenerConnected() {
+        instance = this
+    }
+
+    override fun onDestroy() {
+        if (instance === this) instance = null
+        scope.cancel()
+        super.onDestroy()
     }
 }

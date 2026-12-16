@@ -40,8 +40,16 @@ object MiWearNotification {
     const val SUBTYPE_CALL_REJECT: Int = 2
     const val SUBTYPE_CALL_IGNORE: Int = 5
     const val SUBTYPE_OPEN_ON_PHONE: Int = 8
-    const val SUBTYPE_REPLY: Int = 13
-    const val SUBTYPE_REPLY_STATUS: Int = 14
+
+    /**
+     * Watch -> phone quick-reply action for a ringing call: reject it and send an
+     * SMS. The reply is `Notification.notificationReply { message, number }`;
+     * Gadgetbridge calls this CMD_CALL_REPLY_SEND.
+     */
+    const val SUBTYPE_CALL_REPLY: Int = 13
+
+    /** Phone -> watch ack for [SUBTYPE_CALL_REPLY], status 0 success / 1 failure. */
+    const val SUBTYPE_CALL_REPLY_STATUS: Int = 14
 
     /** Package/app name the firmware expects for a ringing phone call. */
     const val CALL_PACKAGE: String = "phone"
@@ -107,26 +115,51 @@ object MiWearNotification {
         return MiWearProto.command(TYPE, SUBTYPE_DISMISS, PAYLOAD_FIELD, notification)
     }
 
-    /** Makes the band ring with the incoming-call UI. */
-    fun callCommand(callerName: String, number: String): ByteArray = sendCommand(
-        Payload(
-            packageName = CALL_PACKAGE,
-            appName = CALL_PACKAGE,
-            title = callerName.ifBlank { "?" },
-            body = number.ifBlank { "?" },
-            id = CALL_ID,
-            isCall = true
+    /**
+     * Makes the band ring with the incoming-call UI. [repliesAllowed] tells the
+     * firmware to offer quick SMS replies; only enable it when the phone holds
+     * SMS permission and the user opted in.
+     */
+    fun callCommand(callerName: String, number: String, repliesAllowed: Boolean = false): ByteArray =
+        sendCommand(
+            Payload(
+                packageName = CALL_PACKAGE,
+                appName = CALL_PACKAGE,
+                title = callerName.ifBlank { "?" },
+                body = number.ifBlank { "?" },
+                id = CALL_ID,
+                isCall = true,
+                repliesAllowed = repliesAllowed
+            )
         )
-    )
 
     /** Stops the ringing call UI (dismiss with the call identity). */
     fun stopCallCommand(): ByteArray = dismissCommand(CALL_ID, CALL_PACKAGE)
 
-    /** Acknowledges a band-side reply (subtype 13) so the applet stops waiting. */
+    /**
+     * Acknowledges a band-side call SMS reply (subtype 13) with
+     * `Notification.notificationReplyStatus`: 0 success, 1 failure.
+     */
     fun replyStatusCommand(success: Boolean): ByteArray {
         val notification = MiWearProto.Writer()
             .uint32Field(13, if (success) 0 else 1)
             .toByteArray()
-        return MiWearProto.command(TYPE, SUBTYPE_REPLY_STATUS, PAYLOAD_FIELD, notification)
+        return MiWearProto.command(TYPE, SUBTYPE_CALL_REPLY_STATUS, PAYLOAD_FIELD, notification)
+    }
+
+    /** Watch -> phone call SMS reply payload: the sender's number and the text. */
+    data class CallReply(val number: String, val message: String)
+
+    /**
+     * Parses the `Notification` fields of a subtype-13 command
+     * (`Notification.notificationReply { 2: message, 4: number }`).
+     * Returns null when either half is blank so the caller can ack a failure.
+     */
+    fun parseCallReply(notification: List<MiWearProto.Field>?): CallReply? {
+        val reply = notification?.let { MiWearProto.embedded(it, 12) } ?: return null
+        val message = MiWearProto.text(reply, 2)?.trim().orEmpty()
+        val number = MiWearProto.text(reply, 4)?.trim().orEmpty()
+        if (message.isEmpty() || number.isEmpty()) return null
+        return CallReply(number, message)
     }
 }

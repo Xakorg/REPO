@@ -1,7 +1,14 @@
 package com.bandforge.app.ui
 
+import android.Manifest
+import android.app.NotificationManager
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -28,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -39,6 +47,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.bandforge.app.data.DefaultBandForgeRepository
 import com.bandforge.app.input.WatchInputSanitizer
 import com.bandforge.app.model.BandForgeSettings
@@ -51,6 +63,7 @@ import com.bandforge.app.ui.components.EmptyState
 import com.bandforge.app.ui.components.KeyValueRow
 import com.bandforge.app.ui.components.SectionHeader
 import com.bandforge.app.ui.components.ToggleRow
+import com.bandforge.app.ui.theme.Gold
 import com.bandforge.app.ui.theme.Mint
 import com.bandforge.app.ui.theme.TextSecondary
 import androidx.core.app.NotificationManagerCompat
@@ -278,8 +291,64 @@ private fun BandNotificationCard(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by repository.settings.collectAsState()
-    val listenerEnabled = NotificationManagerCompat.getEnabledListenerPackages(context)
-        .contains(context.packageName)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var listenerEnabled by remember {
+        mutableStateOf(
+            NotificationManagerCompat.getEnabledListenerPackages(context)
+                .contains(context.packageName)
+        )
+    }
+    var notificationPermissionGranted by remember {
+        mutableStateOf(hasNotificationRuntimePermission(context))
+    }
+    var smsPermissionGranted by remember {
+        mutableStateOf(hasPermission(context, Manifest.permission.SEND_SMS))
+    }
+    var answerCallsGranted by remember {
+        mutableStateOf(hasPermission(context, Manifest.permission.ANSWER_PHONE_CALLS))
+    }
+    var phoneDndOn by remember { mutableStateOf(isPhoneDndOn(context)) }
+
+    // Settings and the notification-access toggle happen in system screens; refresh
+    // the status rows whenever the user returns to this page.
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                listenerEnabled = NotificationManagerCompat.getEnabledListenerPackages(context)
+                    .contains(context.packageName)
+                notificationPermissionGranted = hasNotificationRuntimePermission(context)
+                smsPermissionGranted = hasPermission(context, Manifest.permission.SEND_SMS)
+                answerCallsGranted = hasPermission(context, Manifest.permission.ANSWER_PHONE_CALLS)
+                phoneDndOn = isPhoneDndOn(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        notificationPermissionGranted = granted || hasNotificationRuntimePermission(context)
+        onStatus(if (notificationPermissionGranted) "Notification permission granted" else "Notification permission denied")
+    }
+    val smsPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        smsPermissionGranted = hasPermission(context, Manifest.permission.SEND_SMS)
+        answerCallsGranted = hasPermission(context, Manifest.permission.ANSWER_PHONE_CALLS)
+        val smsGranted = grants[Manifest.permission.SEND_SMS] == true || smsPermissionGranted
+        if (smsGranted) {
+            scope.launch {
+                repository.saveSettings(
+                    repository.settings.value.copy(quickSmsReplies = true)
+                )
+            }
+            onStatus("Quick SMS replies enabled")
+        } else {
+            onStatus("SMS permission denied - quick replies stay off")
+        }
+    }
 
     fun run(msg: String, block: suspend () -> Result<Unit>) {
         scope.launch {
@@ -304,12 +373,41 @@ private fun BandNotificationCard(
                     "Notification access is OFF - nothing can reach the band"
                 }
             )
+            KeyValueRow(
+                "Notification access",
+                if (listenerEnabled) "Granted" else "Not granted"
+            )
+            KeyValueRow(
+                "App notifications",
+                if (notificationPermissionGranted) "Allowed" else "Blocked on Android 13+"
+            )
+            KeyValueRow(
+                "Phone Do Not Disturb",
+                if (phoneDndOn) "On - banners still mirror, buzz skipped" else "Off",
+                valueColor = if (phoneDndOn) Gold else TextSecondary
+            )
             if (!listenerEnabled) {
                 ActionButton(
                     text = "Grant notification access",
                     icon = Icons.Filled.Refresh,
                     onClick = {
-                        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        runCatching {
+                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        }.onFailure { onStatus("Could not open settings: ${it.message ?: "error"}") }
+                    }
+                )
+            }
+            if (!notificationPermissionGranted) {
+                ActionButton(
+                    text = "Allow app notifications",
+                    icon = Icons.Filled.Refresh,
+                    filled = false,
+                    onClick = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            notificationPermissionGranted = true
+                        }
                     }
                 )
             }
@@ -362,6 +460,46 @@ private fun BandNotificationCard(
                 }
             )
             ToggleRow(
+                title = "Quick SMS replies on calls",
+                description = "Offer reply-to-reject texts on the watch; needs SMS and call permissions",
+                checked = settings.quickSmsReplies,
+                onCheckedChange = { enabled ->
+                    if (!enabled) {
+                        run("Save SMS reply toggle") {
+                            repository.saveSettings(settings.copy(quickSmsReplies = false))
+                        }
+                    } else if (smsPermissionGranted) {
+                        run("Save SMS reply toggle") {
+                            repository.saveSettings(settings.copy(quickSmsReplies = true))
+                        }
+                    } else {
+                        val wanted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            arrayOf(
+                                Manifest.permission.SEND_SMS,
+                                Manifest.permission.ANSWER_PHONE_CALLS
+                            )
+                        } else {
+                            arrayOf(Manifest.permission.SEND_SMS)
+                        }
+                        smsPermissionLauncher.launch(wanted)
+                    }
+                }
+            )
+            Text(
+                text = "SMS permission: " + (if (smsPermissionGranted) "granted" else "not granted") +
+                    " • Call rejection permission: " + (if (answerCallsGranted) "granted" else "not granted"),
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary
+            )
+            ToggleRow(
+                title = "Sync DND to band",
+                description = "Mirror the band's Do Not Disturb state and silence extra buzz while phone DND is on",
+                checked = settings.dndSync,
+                onCheckedChange = { enabled ->
+                    run("Save DND sync") { repository.setDnd(enabled) }
+                }
+            )
+            ToggleRow(
                 title = "Extra vibration patterns",
                 description = "Buzz the Vibration Studio pattern for matching senders",
                 checked = settings.notificationVibration,
@@ -373,6 +511,19 @@ private fun BandNotificationCard(
             )
         }
     }
+}
+
+private fun hasPermission(context: Context, permission: String): Boolean =
+    ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+private fun hasNotificationRuntimePermission(context: Context): Boolean =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        hasPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+
+private fun isPhoneDndOn(context: Context): Boolean {
+    val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        ?: return false
+    return manager.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
 }
 
 /** Entry point to the full installed-app rule editor. */

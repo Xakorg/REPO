@@ -137,6 +137,7 @@ object BandForgeJson {
         put("allAppsByDefault", settings.allAppsByDefault)
         put("notificationVibration", settings.notificationVibration)
         put("callsToBand", settings.callsToBand)
+        put("quickSmsReplies", settings.quickSmsReplies)
         putJsonArray("notificationRules") { settings.notificationRules.forEach { add(notificationRuleJson(it)) } }
         putJsonArray("disabledWatchApps") { settings.disabledWatchApps.forEach { add(it) } }
         put("watchAppsNeedUpload", settings.watchAppsNeedUpload)
@@ -178,6 +179,7 @@ object BandForgeJson {
             allAppsByDefault = json.bool("allAppsByDefault", true),
             notificationVibration = json.bool("notificationVibration", true),
             callsToBand = json.bool("callsToBand", true),
+            quickSmsReplies = json.bool("quickSmsReplies", false),
             notificationRules = json.arrayOrEmpty("notificationRules")
                 .mapNotNull { (it as? JsonObject)?.let(::notificationRuleFrom) },
             disabledWatchApps = json.arrayOrEmpty("disabledWatchApps")

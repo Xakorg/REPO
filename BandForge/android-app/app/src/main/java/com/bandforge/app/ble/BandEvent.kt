@@ -26,6 +26,18 @@ sealed interface BandEvent {
     /** Band-side "open on phone" tap for a mirrored notification. */
     data class OpenOnPhone(val packageName: String, val id: Int) : BandEvent
 
+    /**
+     * Watch asked the phone to reject a ringing call with an SMS. The phone sends
+     * the message, attempts to end the call, then answers with
+     * [MiWearNotification.replyStatusCommand]: success once the SMS was handed to
+     * telephony, failure when the message/number is missing or SMS is not allowed.
+     */
+    data class CallSmsReply(
+        val number: String,
+        val message: String,
+        val atMs: Long
+    ) : BandEvent
+
     data class OutboxCode(val code: String, val atMs: Long) : BandEvent
     data class HeartRateSample(val bpm: Int, val atMs: Long) : BandEvent
     data class StepSample(val steps: Int, val atMs: Long) : BandEvent

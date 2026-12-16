@@ -78,6 +78,107 @@ class MiWearNotificationTest {
     }
 
     @Test
+    fun callSmsRepliesAreOptIn() {
+        val disabled = MiWearNotification.callCommand("Alex", "+15550100", repliesAllowed = false).hex()
+        val enabled = MiWearNotification.callCommand("Alex", "+15550100", repliesAllowed = true).hex()
+
+        assertTrue("default call hides the SMS option", disabled.contains("58 00"))
+        assertTrue("opted-in call offers quick SMS replies", enabled.contains("58 01"))
+    }
+
+    @Test
+    fun replyStatusAckMatchesTheSubtype14Layout() {
+        assertEquals(
+            "08 07 10 0E 4A 02 68 00",
+            MiWearNotification.replyStatusCommand(true).hex()
+        )
+        assertEquals(
+            "08 07 10 0E 4A 02 68 01",
+            MiWearNotification.replyStatusCommand(false).hex()
+        )
+    }
+
+    @Test
+    fun keyAndOpenOnPhoneTravelInFields12And13() {
+        val withKey = MiWearNotification.sendCommand(
+            MiWearNotification.Payload(
+                packageName = "com.bandforge.app",
+                appName = "BandForge",
+                title = "Sticky",
+                body = "Remember this",
+                id = 42,
+                key = "bandforge-sticky-42",
+                openOnPhone = true
+            )
+        )
+        val fields = MiWearProto.parse(withKey)
+        val notification = MiWearProto.embedded(fields, MiWearNotification.PAYLOAD_FIELD)!!
+        val notification2 = MiWearProto.embedded(notification, 3)!!
+        val notification3 = MiWearProto.embedded(notification2, 1)!!
+
+        assertEquals("bandforge-sticky-42", MiWearProto.text(notification3, 12))
+        assertEquals(1L, MiWearProto.varint(notification3, 13))
+
+        val dismissedOnPhone = MiWearNotification.sendCommand(
+            MiWearNotification.Payload(
+                packageName = "com.bandforge.app",
+                appName = "BandForge",
+                title = "Sticky",
+                body = "Remember this",
+                id = 42,
+                key = "bandforge-sticky-42",
+                openOnPhone = false
+            )
+        )
+        val dismissed3 = MiWearProto.embedded(
+            MiWearProto.embedded(
+                MiWearProto.embedded(MiWearProto.parse(dismissedOnPhone), MiWearNotification.PAYLOAD_FIELD)!!,
+                3
+            )!!,
+            1
+        )!!
+        assertEquals("bandforge-sticky-42", MiWearProto.text(dismissed3, 12))
+        assertEquals(0L, MiWearProto.varint(dismissed3, 13))
+    }
+
+    @Test
+    fun watchCallReplySubtype13ParsesNumberAndMessage() {
+        val reply = MiWearProto.Writer()
+            .uint32Field(1, 1)
+            .stringField(2, "On my way")
+            .uint32Field(3, 1)
+            .stringField(4, "+15550100")
+            .toByteArray()
+        val notification = MiWearProto.Writer()
+            .embeddedField(12, reply)
+            .toByteArray()
+        val watchToPhone = MiWearProto.command(
+            MiWearNotification.TYPE,
+            MiWearNotification.SUBTYPE_CALL_REPLY,
+            MiWearNotification.PAYLOAD_FIELD,
+            notification
+        )
+        val cmd = MiWearProto.parse(watchToPhone)
+        val parsed = MiWearNotification.parseCallReply(
+            MiWearProto.embedded(cmd, MiWearNotification.PAYLOAD_FIELD)
+        )
+        assertEquals(MiWearNotification.CallReply("+15550100", "On my way"), parsed)
+    }
+
+    @Test
+    fun watchCallReplyWithoutMessageIsRejected() {
+        val reply = MiWearProto.Writer()
+            .stringField(2, "  ")
+            .stringField(4, "+15550100")
+            .toByteArray()
+        val notification = MiWearProto.Writer().embeddedField(12, reply).toByteArray()
+        assertTrue(
+            MiWearNotification.parseCallReply(MiWearProto.parse(notification)) == null
+        )
+        assertTrue(MiWearNotification.parseCallReply(null) == null)
+    }
+
+    @Test
     fun timestampUsesTheFirmwareFormat() {
         val stamp = MiWearNotification.timestamp()
         assertEquals(15, stamp.length)
